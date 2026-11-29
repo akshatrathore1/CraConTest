@@ -86,7 +86,7 @@ type Config struct {
 	FS                  vfs.FS `json:"-"`
 }
 
-// DefaultConfig returns the frozen initial driver configuration (Target C2).
+// DefaultConfig returns the default workload driver configuration.
 func DefaultConfig() Config {
 	return Config{
 		Seed:       42,

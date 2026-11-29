@@ -80,11 +80,11 @@ The CLI has five subcommands. Flags use a single dash:
 
 | Command | Flags |
 |---|---|
-| `record` | `-spec <config.json> -out <run-dir> [-run <run-dir>] [-fault <MUT-0 … MUT-9, MUT-X1_k<N> … MUT-X3_k<N>, MUT-X4_p04, MUT-X5_p12, MUT-X6_k<N>, BARRIER-5825, BARRIER-CKPT>] [-policies 0,100] [-seed <N>] [-wal-drop-k <N>] [-dir-drop-k <N>] [-ingest-every <N>] [-ratchet-at <N>] [-barrier-ingest] [-preset <name>]` |
+| `record` | `-spec <config.json> -out <run-dir> [-run <run-dir>] [-fault <MUT-0 … MUT-9, MUT-X1_k<N> … MUT-X3_k<N>, MUT-X4_p04, MUT-X5_p12, MUT-X6_k<N>, BARRIER-5825, BARRIER-CKPT>] [-policies 0,100] [-seed <N>] [-ops <N>] [-key-count <N>] [-value-bytes <N>] [-sync-every <N>] [-flush-every <N>] [-compact-at <N>] [-wal-drop-k <N>] [-dir-drop-k <N>] [-ingest-every <N>] [-ratchet-at <N>] [-barrier-ingest] [-preset <name>]` |
 | `plan` | `-run <run-dir> [-seed <ranking seed>]` |
 | `explore` | `-run <run-dir> [-timeout <duration>]` |
 | `evaluate` | `-run <run-dir> [-budgets 0,1,5,...] [-discovery <csv> -plot <svg>]` |
-| `benchmark` | `[-seeds 42,100,...] [-faults MUT-1,...] [-ops 120] [-policies 0,100] [-max-manifest-size <bytes>] [-report <md>] [-csv <csv>] [-per-seed-csv <csv>] [-checkpoint-at <N>] [-ingest-every <N>] [-ratchet-at <N>] [-barrier-ingest] [-preset <name>] [-control]` |
+| `benchmark` | `[-seeds 42,100,...] [-faults MUT-1,...] [-ops 120] [-key-count <N>] [-value-bytes <N>] [-sync-every <N>] [-flush-every <N>] [-compact-at <N>] [-wal-drop-k <N>] [-dir-drop-k <N>] [-policies 0,100] [-max-manifest-size <bytes>] [-report <md>] [-csv <csv>] [-per-seed-csv <csv>] [-checkpoint-at <N>] [-ingest-every <N>] [-ratchet-at <N>] [-barrier-ingest] [-preset <name>] [-control]` |
 
 ### Directory Structure for Reproduction Artifacts
 
@@ -401,7 +401,7 @@ go test -v -run TestSubsystemDiscovery ./internal/exp -update
 
 Outputs: `results/subsystem_discovery.csv` (9 data rows).
 
-To regenerate `results/subsystem_discovery.csv`, run `TestSubsystemDiscovery ... -update` above—it is the canonical generator because CLI `benchmark` does not expose `-key-count`, `-value-bytes`, `-sync-every`, or `-spec` flags (CLI `benchmark` uses `KeyCount = 16, ValueBytes = 64, SyncEvery = 8`, whereas `TestSubsystemDiscovery` runs with `KeyCount = 64, ValueBytes = 128, SyncEvery = 10`). For exploratory standalone CLI runs with the same maintenance flags (omitting `-report` prints Markdown to stdout only when `-csv` and `-per-seed-csv` are also omitted):
+To regenerate `results/subsystem_discovery.csv`, run `TestSubsystemDiscovery ... -update` above—it is the canonical generator (CLI `benchmark` defaults to `KeyCount = 16, ValueBytes = 64, SyncEvery = 8` and does not expose `-spec`, whereas `TestSubsystemDiscovery` runs with `KeyCount = 64, ValueBytes = 128, SyncEvery = 10`; `benchmark` also exposes `-key-count`, `-value-bytes`, `-sync-every`, `-flush-every`, and `-compact-at`). For exploratory standalone CLI runs with the same maintenance flags (omitting `-report` prints Markdown to stdout only when `-csv` and `-per-seed-csv` are also omitted):
 
 ```bash
 # Workload A: External SSTable Ingestion (Linux / macOS)

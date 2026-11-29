@@ -23,10 +23,9 @@ func makeTestUniverse(n int) []candidate.Candidate {
 	return u
 }
 
-// TestEvaluatorHandBuiltSixTupleCurves verifies Target C3:
-// "A hand-built table with at least six tuples, two repeated signatures,
-// valid outcomes and a recovery failure gives exact curves at budgets
-// 0/1/3/N for two differing rankings against the same table."
+// TestEvaluatorHandBuiltSixTupleCurves verifies that a hand-built table with at least six tuples,
+// two repeated signatures, valid outcomes, and a recovery failure gives exact curves at budgets
+// 0/1/3/N for two differing rankings against the same table.
 func TestEvaluatorHandBuiltSixTupleCurves(t *testing.T) {
 	universe := makeTestUniverse(6)
 	c0, c1, c2, c3, c4, c5 := universe[0], universe[1], universe[2], universe[3], universe[4], universe[5]
