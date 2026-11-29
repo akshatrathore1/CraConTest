@@ -56,7 +56,7 @@ jobs:
           done
 
       - name: Vulnerability Check
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
       - name: Build and Smoke Test CLI Binary
         run: |
@@ -74,7 +74,7 @@ jobs:
         run: go test -count=1 -timeout 15m ./...
 
       - name: Race Detection Tests
-        run: go test -race -count=1 -timeout 15m ./...
+        run: go test -race -count=1 -p 1 -timeout 15m ./...
 
   test-windows:
     name: Test (Windows, CGO_ENABLED=0)
@@ -134,7 +134,7 @@ jobs:
           }
 
       - name: Vulnerability Check
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
         env:
           CGO_ENABLED: "0"
 

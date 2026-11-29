@@ -45,7 +45,7 @@ exclusively in Phase 3 EXPLORE by replaying trace prefixes into a fresh `vfs.New
   WAL and SSTable syncs through `vfs.NewSyncingFile`, which dispatches via
   `File.SyncData()`. Manifest files and directory handles use `File.Sync()`
   directly.
-- In `appendSyncEventLocked` (`internal/vfsrec/recorder.go:354-401`), the recorder scans
+- In `appendSyncEventLocked` (`internal/vfsrec/recorder.go:427-449`), the recorder scans
   backward over at most `syncReorderScanWindow = 8` trailing events to reposition
   `Sync`, `SyncData`, or `SyncTo` immediately adjacent to the preceding `Write`/`WriteAt`
   on the same handle, halting on any same-handle event (`e.Handle == event.Handle`),
@@ -54,16 +54,16 @@ exclusively in Phase 3 EXPLORE by replaying trace prefixes into a fresh `vfs.New
   `KindOpEnd`), preventing concurrent non-mutating background events (such as `Close`
   on unrelated handles or `EngineEvent`) from splitting write-sync pairs.
 - `Sync` client mutations (`set`, `delete`, `batch`, `range_delete`) wait on `walCond`
-  (`WaitForWALWrite` in `internal/vfsrec/recorder.go:244-281`, with `NotifyDroppedWALWrite` for
-  `MUT-X6` at `internal/vfsrec/recorder.go:224-231`) when `walSync.NeedWALWriteBarrier()` is true (fault-wrapped FS) so `LogWriter.flushLoop` emits the operation's `.log` `Write` before `OpEnd`.
+  (`WaitForWALWrite` in `internal/vfsrec/recorder.go:300-314`, with `NotifyDroppedWALWrite` for
+  `MUT-X6` at `internal/vfsrec/recorder.go:250-257`) when `walSync.NeedWALWriteBarrier()` is true (fault-wrapped FS) so `LogWriter.flushLoop` emits the operation's `.log` `Write` before `OpEnd`.
 - During ingest workloads, `inIngestSection` gates non-manifest, non-staging, non-marker background `Remove`
-  calls (`internal/vfsrec/recorder.go:709-779`) on `ingestCond` until a deferred `EndIngestSection()`
-  call broadcasts upon `db.Ingest` return, while both `FlushBegin` (`internal/vfsrec/listener.go:116-159`, waiting on `fs.manifestCond.Wait()`)
-  and staging `Remove` calls (`internal/vfsrec/recorder.go:781-815`) wait on
+  calls (`internal/vfsrec/recorder.go:761-776`) on `ingestCond` until a deferred `EndIngestSection()`
+  call broadcasts upon `db.Ingest` return, while both `FlushBegin` (`internal/vfsrec/listener.go:115-135`, waiting on `fs.manifestCond.Wait()`)
+  and staging `Remove` calls (`internal/vfsrec/recorder.go:778-790`) wait on
   `manifestCond` while `pendingManifestDeletions > 0` (armed on primary-DB `marker.manifest.*` removal
-  when `dbManifestCount > 2` at `internal/vfsrec/recorder.go:821-823` until `ManifestDeleted` at
-  `internal/vfsrec/listener.go:177-187`, with `dbManifestCount` decremented once on `db/MANIFEST-*`
-  removal at `internal/vfsrec/recorder.go:818-820`) so obsolete manifest cleanup from a prior manifest rotation completes
+  when `dbManifestCount > 2` at `internal/vfsrec/recorder.go:796-798` until `ManifestDeleted` at
+  `internal/vfsrec/listener.go:153-168`, with `dbManifestCount` decremented once on `db/MANIFEST-*`
+  removal at `internal/vfsrec/recorder.go:793-795`) so obsolete manifest cleanup from a prior manifest rotation completes
   before the next flush begins or staging files are removed. Note that `FlushBegin` waiting on
   `manifestCond` even during `inIngestSection` is a deliberate post-freeze determinism fix
   (removing the earlier `!inIngestSection` bypass), and cannot deadlock because `FS.Remove`
@@ -76,11 +76,11 @@ exclusively in Phase 3 EXPLORE by replaying trace prefixes into a fresh `vfs.New
   and staging `manifestCond`) record an error `Remove` event and return a timeout error,
   and `drainBackgroundWork` returns an error on deadline expiry.
   The workload also relies on four explicit `time.Sleep` calls in `internal/workload/workload.go`:
-  - Two 100 µs polling backoffs in `drainBackgroundWork` (`internal/workload/workload.go:599, 614`),
+  - Two 100 µs polling backoffs in `drainBackgroundWork` (`internal/workload/workload.go:628, 643`),
     engaged after 50 cooperative `runtime.Gosched()` yields while waiting for Pebble's
     memtable, flush, and compaction metrics to settle.
-  - A 2 ms settling delay at the end of `drainBackgroundWork` (`internal/workload/workload.go:623`).
-  - A 2 ms settling delay immediately after `WaitForWALWrite` (`internal/workload/workload.go:862`)
+  - A 2 ms settling delay at the end of `drainBackgroundWork` (`internal/workload/workload.go:652`).
+  - A 2 ms settling delay immediately after `WaitForWALWrite` (`internal/workload/workload.go:859`)
     on synchronous WAL mutations (`OpSet`, `OpDelete`, `OpBatch`, `OpRangeDelete`).
   Because Pebble's internal flush and cleaner loops do not expose a post-drain condition
   variable, these delays are preserved intentionally for `v1.1.2-evaluation-freeze`
@@ -135,7 +135,7 @@ crash candidates, and rank them by strategy.
   `faults.FS` intercepts and drops specific sync barriers prior to trace recording.
 - **Rankings**: one ordered list of candidates per strategy.
 
-To eliminate trace and clone nondeterminism and guarantee bit-for-bit reproducibility across all retention policies, `replay.State.Clone(percent, seed)` (`internal/replay/replay.go:93-111`) explicitly handles all three retention regimes:
+To eliminate trace and clone nondeterminism and guarantee bit-for-bit reproducibility across all retention policies, `replay.State.Clone(percent, seed)` (`internal/replay/replay.go:117-138`) explicitly handles all three retention regimes:
 - `percent == 0`: delegates directly to `MemFS.CrashClone` with `UnsyncedDataPercent: 0` (RNG-free).
 - `percent == 100`: delegates directly to `MemFS.CrashClone` with `UnsyncedDataPercent: 100` and `rand.New(rand.NewPCG(0, seed))` (seed-invariant because every `IntN(100) < 100` check succeeds unconditionally).
 - `1 <= percent <= 99`: constructs `base0` (`UnsyncedDataPercent: 0`) and passes the live `s.memFS` directly to `deterministicPartialCloneWithLinks` using `rng := rand.New(rand.NewPCG(0, seed))`, ensuring every intermediate state is bounded between `base0` and `100%` (`TestReplayEndpointEquivalenceAndBoundaryContainment`), preserving hard-link aliasing via `s.linkGroups()` and sampling shorter in-place rewrites (`len(currBytes) < len(syncedBytes)`) atomically as a whole truncation decision. Note that while `0%` and `100%` bound every intermediate policy `p%`, two distinct intermediate percentages `p1 < p2` are not guaranteed to be bitwise subsets at every offset because retaining an unsynced directory at `p2` that was skipped at `p1` consumes additional RNG draws for its children.
@@ -165,7 +165,7 @@ outcome table.
   Preserve open resource handles and cursor/alias behavior. Do not close
   or synchronize those handles before the snapshot.
 
-2. **Clone**: call `State.Clone(p, seed)` (`internal/replay/replay.go:93-111`) on the
+2. **Clone**: call `State.Clone(p, seed)` (`internal/replay/replay.go:117-138`) on the
    replayed filesystem to produce the post-crash state across all three retention cases:
    - `p == 0`: delegates to `MemFS.CrashClone` with `UnsyncedDataPercent: 0` (RNG-free).
    - `p == 100`: delegates to `MemFS.CrashClone` with `UnsyncedDataPercent: 100` and `rand.New(rand.NewPCG(0, seed))` (seed-invariant because every `IntN(100) < 100` check succeeds unconditionally).

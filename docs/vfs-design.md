@@ -126,7 +126,7 @@ and relative to the VFS root. An empty directory path names the root.
 The recorder rewrites a name only in ways that do not change the file it
 names on the in-memory filesystem used for recording: it drops leading
 separators, maps the bare name `"."` to root `""` (matching `MemFS` in
-`canonical()` at `internal/vfsrec/recorder.go:509-526`), and collapses repeated
+`canonical()` at `internal/vfsrec/recorder.go:534-551`), and collapses repeated
 separators, which that filesystem ignores itself. That filesystem does not resolve
 `.` or `..` components inside multi-segment paths and treats a backslash as
 an ordinary byte, so a name containing a `.` or `..` path segment, a backslash, a

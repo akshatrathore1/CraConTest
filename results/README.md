@@ -130,4 +130,4 @@ python3 analysis/paired_stats.py results/casestudy_checkpoint_per_seed.csv "Pebb
 
 - **9 Fixed-Schema Regression CSVs Without a `git_commit` Column:**
   - **7 Stage 1 Single-Run Discovery Curve Tables:** `discovery_mut0.csv` and `discovery_mut1.csv` guarded byte-for-byte by `TestGateG4` (`internal/exp/gate_g4_test.go:20-95`); `discovery_main_mut0.csv` through `discovery_main_mut4.csv` guarded byte-for-byte by `TestMainRunArtifactsMatchStoredTables` (`internal/exp/main_artifacts_test.go:15-56`).
-  - **2 Trace-Length Scaling Tables:** `scaling_mut5_per_seed.csv` validated read-only by `TestScalingMUT5` via `validateScalingCSV` (`internal/exp/scaling_test.go:33-92`), and both `scaling_mut5_per_seed.csv` and `scaling_mut5_summary.csv` regenerated together by `TestScalingMUT5 -update` (`internal/exp/scaling_test.go:154-225`).
+  - **2 Trace-Length Scaling Tables:** `scaling_mut5_per_seed.csv` validated read-only by `TestScalingMUT5` via `validateScalingCSV` (`internal/exp/scaling_test.go:17-75`), and both `scaling_mut5_per_seed.csv` and `scaling_mut5_summary.csv` regenerated together by `TestScalingMUT5 -update` (`internal/exp/scaling_test.go:77-115`).
