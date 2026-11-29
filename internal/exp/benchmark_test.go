@@ -1,9 +1,12 @@
 package exp_test
 
 import (
+	"bytes"
 	"encoding/csv"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,37 @@ import (
 	"github.com/akshatrathore1/CraConTest/internal/oracle"
 	"github.com/akshatrathore1/CraConTest/internal/trace"
 )
+
+func TestPublishedBenchmarkSource(t *testing.T) {
+	root := repoRoot(t)
+	report, err := os.ReadFile(filepath.Join(root, "docs", "benchmark-report.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := regexp.MustCompile("(?m)^\\*\\*Git Commit:\\*\\* `([0-9a-f]{12})`[ \\t]*\\r?$").FindSubmatch(report)
+	if match == nil {
+		t.Fatal("benchmark report does not identify a clean generating revision")
+	}
+	for _, name := range []string{"benchmark_summary.csv", "benchmark_per_seed.csv"} {
+		data, err := os.ReadFile(filepath.Join(root, "results", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+		if err != nil || len(rows) < 2 {
+			t.Fatalf("%s: expected a nonempty CSV: %v", name, err)
+		}
+		col := slices.Index(rows[0], "git_commit")
+		if col < 0 {
+			t.Fatalf("%s: missing git_commit", name)
+		}
+		for i, row := range rows[1:] {
+			if row[col] != string(match[1]) {
+				t.Fatalf("%s:%d: source %q differs from report %q", name, i+2, row[col], match[1])
+			}
+		}
+	}
+}
 
 func TestCalculateAUCNorm(t *testing.T) {
 	// Case 1: All bugs found at budget 1 in a universe of 100

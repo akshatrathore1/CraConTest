@@ -1212,7 +1212,7 @@ func TestDCGPartialByNameAndRanking(t *testing.T) {
 		t.Fatalf("dcg expected position 0 to be 0%% candidate, got %+v", rankingDCG[0])
 	}
 
-	// 3. Verify H-10 tier ranking: intermediate representatives without high unsynced dir count
+	// Intermediate representatives without high unsynced dir count
 	// (midRepsOther) must precede 0% non-representatives (Tier 3).
 	// Create a universe where cutoff 4 has two 0% candidates (one rep, one non-rep),
 	// and cutoff 4 also has a 50% candidate (intermediate rep with UnsyncedDirEntryCount == 0).

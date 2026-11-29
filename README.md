@@ -18,7 +18,7 @@ CraConTest treats crash-consistency testing as an explicit resource-bounded sear
 
 2. **Persistence Dependency Graph & Durability-Contract Features (`graph`):**
    - Constructs a causal persistence DAG capturing file lifecycle (creation, deletion, replacements, hard links), intra-file sequential dependencies, and cross-file causal ordering via engine markers.
-   - Computes exact topological reachability bitsets and partitions crash candidates into canonical persistence states (`StateKey`). `StateKey` represents a two-sided approximation: finer than the physical disk image on pending entries (since `keyPending` includes the creating `trace.Event` ID), and coarser than the client-level oracle (aggregating dirty byte spans without tracking client acknowledgment history or overwritten spans).
+   - Computes exact topological reachability bitsets and groups cutoffs by dirty spans and pending namespace entries (`StateKey`). The key omits durable bytes and client history: equal keys need not imply equal disk images or oracle results. Creating-event IDs can also distinguish identical images.
    - Extracts POSIX durability-contract features (`features.go`) in a single causal forward pass, tracking unpersisted WAL writes after client acknowledgment (`AckSyncMissing`), uncommitted SSTable data or directory entries referenced by committed `MANIFEST` edits (`committedInManifest` / `DanglingTableCount`), unsynced parent directory entries across `Create`, `ReuseForWrite`, `Rename`, `Link`, and `MkdirAll` (`UnsyncedDirectoryRename`), and unpersisted `MANIFEST` writes.
 
 3. **Ranking Strategies & Baselines (`strategy`):**
@@ -30,8 +30,8 @@ CraConTest treats crash-consistency testing as an explicit resource-bounded sear
    - **R1 (0%-Retention-First Random):** Partitions the universe by retention policy, randomly sampling 0%-retention candidates before 100%-retention candidates.
    - **R2 (State-Representative Random):** Partitions 0%-retention candidates into canonical `StateKey` equivalence classes, selecting boundary-adjacent representatives within each `StateKey` class using graph features (`BeforeBoundary`, `BarrierProximity`, and canonical order `candidate.Less`) before shuffling classes, and tests redundant cutoffs afterward.
    - **RHG / B7 (Risk-Horizon Guided):** Ranks 0%-retention state representatives by uncommitted hazard reachability, barrier proximity, and semantic tier.
-   - **DCG / B8 (Durability-Contract Guided) & DCG-FlagOnly (Ablation):** Trace-derived durability-contract analysis that prioritizes 0%-retention state representatives that exhibit structural POSIX durability-contract violations (`ContractScore > 0`) ahead of unflagged representatives, alongside a randomized flag-only ablation (`DCG-FlagOnly`) that isolates the effect of the contract indicators (POSIX durability-contract priors instantiated for Pebble). DCG-FlagOnly ties full DCG on nearly every setting, showing that the binary durability-contract flags combined with StateKey equivalence partitioning drive the speedup.
-   - **DCG-PR (Durability-Contract Guided with Partial-Retention Prior):** A post-hoc variant of DCG that groups intermediate (`0 < Percent < 100`) candidates by `(StateKey, Percent)`, picks one canonical representative per group via `isDCGBetterRep` (preferring `UnsyncedDirEntryCount >= 2`), promotes only those selected representatives with `ContractFeatures.UnsyncedDirEntryCount >= 2` into Tier 1 ahead of the 0%-retention representative sweep, places remaining intermediate representatives after 0%-retention representatives, and places all intermediate non-representatives behind 0%-retention non-representatives. Achieves median $k_1 = 1.00$ on all 12 testable in-contract holdout fault settings, $k_1 = \mathbf{2.00}$ on Pebble issue `#5825`, and median $k_1 = \mathbf{246.00}$ (CI `[3.00, 307.00]`, mean `156.90`) on the checkpoint race later fixed upstream by `15b500fb`.
+   - **DCG / B8 and DCG-FlagOnly:** Both select 0%-retention representatives using contract tier, continuous score and boundary/risk features. DCG-FlagOnly shuffles the selected representatives within flagged and unflagged tiers. The comparison tests ordering after shared scored selection, not binary flags alone.
+   - **DCG-PR (Partial-Retention Prior):** A post-hoc variant that promotes selected intermediate-retention representatives with at least two unsynced directory entries. Median first-failure position was 1.00 on each of 12 testable in-contract settings, 2.00 on the manifest-rotation workload, and 246.00 on the checkpoint-enabled workload. The last metric includes primary database failures.
 
 4. **Strict Ground-Truth Crash Oracle (`oracle`):**
    - Evaluates recovered database states against an append-only mutation history ledger (`history`).
@@ -39,7 +39,7 @@ CraConTest treats crash-consistency testing as an explicit resource-bounded sear
    - Detects data loss, torn updates, resurrected keys, corruptions, and recovery panics or hangs.
 
 5. **High-Throughput Replay & Evaluation Pipeline (`exp`):**
-   - Replays crash states onto memory-backed crashable filesystems with sub-millisecond per-candidate execution.
+   - Replays crash states onto memory-backed crashable filesystems; cost per candidate depends on trace length and recovery work.
    - Supports offline multi-strategy evaluation from cached outcomes without redundant execution.
    - Includes an automated multi-seed benchmark runner for evaluating ranking strategies across diverse fault models and workload distributions.
 
@@ -194,7 +194,7 @@ python analysis/paired_stats.py results/benchmark_per_seed.csv "Seeded Benchmark
 
 ## Experimental Findings
 
-The experimental evaluation comprises both single-seed 1,000-operation runs and a 32-seed multi-fault benchmark on Pebble v2.1.7. Full analysis is available in [docs/report.md](docs/report.md) and [docs/benchmark-report.md](docs/benchmark-report.md); raw data is stored under `results/`.
+The single-seed Stage 1 tables use historical oracle outcomes reproducible at `b636fef`. The multi-seed Stage 2 tables on Pebble v2.1.7 use source `0c79236b1982`. The [runbook](docs/reproduce.md) distinguishes replay from offline evaluation; the [technical report](docs/report.md) and [in-sample benchmark report](docs/benchmark-report.md) give the results.
 
 ### 1. Oracle Soundness (MUT-0)
 
@@ -202,9 +202,9 @@ Across all 2,150 candidates of the 1,000-operation main run, all 302 candidates 
 
 ### 2. Why Naive Topological Reachability (B4) Underperforms Random on Dense Faults (MUT-1 to MUT-4)
 
-On dense faults where every barrier of a class is suppressed (28%–50% failure density), uniform random (`B0`) reaches a first failure in a median of 1–3 crashes, whereas naive topological reachability (`B4`) requires 13–61 crashes. Because downstream reachability (`Desc`) is monotonically highest at the beginning of a trace, `B4` spends its initial budget before the first synchronous client write is acknowledged (event 57 of 2,427 in `main_mut1`), where rollback to the initial state is legal. Our root-cause analysis identified two structural reasons for this counterintuitive behavior:
-1. **Monotonic Downstream Reachability Bias:** In a directed acyclic persistence graph, topological depth correlates inversely with downstream reachability. The earliest mutations reach the greatest total number of subsequent vertices ($|\text{Desc}(v)|$ is monotonically highest at the start of a trace). By scoring by downstream reachability (`Desc`), `B4` systematically prioritized candidates near the beginning of execution.
-2. **Pre-Acknowledgment Semantics:** Storage engine crash-consistency contracts strictly apply *after* a client write has been acknowledged. In the initial portion of a workload trace (prior to the first acknowledged synchronous write at event 57 of 2,427 in `main_mut1`), any crash state legally rolls back to the initial database state without violating durability. `B4` spent its first 50 selections exploring exclusively inside this pre-acknowledgment region, where no consistency violations could legally exist.
+On dense faults where every barrier of a class is suppressed (28%–50% failure density), uniform random (`B0`) reaches a first failure in a median of 1–3 crashes, whereas naive topological reachability (`B4`) requires 13–61 crashes. In the stored MUT-1 trace, `B4` spends its initial budget before the first synchronous client write is acknowledged (event 57 of 2,427 in `main_mut1`), where rollback to the initial state is legal. Our root-cause analysis identified two structural reasons for this counterintuitive behavior:
+1. **Downstream reachability bias:** Early vertices on long dependency paths can reach many later mutations; reachability is not necessarily monotone across the trace. In the stored MUT-1 run the combined score favored early cutoffs.
+2. **Pre-acknowledgment cutoffs:** On `main_mut1`, the first 50 B4 picks preceded the first synchronous acknowledgment at event 57 of 2,427. None of those picks failed; rollback was permitted at those cutoffs.
 
 ### 3. State-Equivalence Sampling (R2) vs. Durability-Contract Priors (DCG) Across Dense and Sparse Faults (32-Seed Benchmark, MUT-0 to MUT-9)
 
@@ -214,30 +214,25 @@ To evaluate ranking strategies across both dense and sparse failure distribution
 
 The authoritative accounting-corrected table is in [the technical report](docs/report.md#32-seed-benchmark-summary-tables) and is generated from [the summary CSV](results/benchmark_summary.csv). The active source freeze is `0c79236b1982` (updating the prior `v1.1.2-evaluation-freeze` baseline `f9202dfca579`).
 
-#### Table 2: Failing State Discovery ($S_{25}$ Early Budget / $S_{100}$ Exhaustive Budget Mean)
+#### Table 2: Failing feature classes within 25 and 100 candidate tests
 
-The corrected early/full-budget discovery values are reported alongside Table 1 in [the technical report](docs/report.md) and [the generated benchmark report](docs/benchmark-report.md).
+The [technical report](docs/report.md) and [benchmark report](docs/benchmark-report.md) count distinct failing `(StateKey, retention)` classes in the first 25 or 100 picks. Neither budget is an exhaustive sweep of a larger universe.
 
 #### Analysis
 
 1. **POSIX Durability-Contract Priors Across Inode Data and Parent-Directory Entries:**
-   Under the project's POSIX VFS model, durable file persistence requires flushing dirty file data and, after namespace mutation, the parent directory entry. CraConTest instantiates these priors for Pebble's recorded VFS categories by tracking `parentDir`, `dirEntrySynced`, dirty byte spans, and directory-scoped sync events. MUT-9 is dense (41.4% density) at $k=1$ and sparse (0.8%–12.4%) at $k \in \{7, 9, 10, 12\}$; directory-entry tracking was added after inspecting MUT-9, so these settings evaluate within-family parameter changes rather than a wholly unseen durability mechanism.
+   Under the project's VFS model, syncing dirty file data does not persist a newly created directory entry. CraConTest tracks both using dirty spans and directory-scoped syncs. The exported MUT-9 setting ($k=1$) has 41.4% failure density. Directory-entry tracking was added after inspecting MUT-9; this is not a previously unseen mechanism.
 
-2. **Component Attribution & DCG-FlagOnly Ablation:**
-   Comparing full DCG against the **DCG-FlagOnly** ablation isolates the exact contribution of each mechanism:
-   - **Binary Durability-Contract Flags + `StateKey` Equivalence Partitioning:** Drive the $k_1 = 1.00$ first-failure discovery on MUT-5, MUT-8, and MUT-9 as well as the early-budget $S_{25}$ lead (`DCG-FlagOnly` matches full `DCG` with mean $S_{25} = 25.00$ on MUT-9 and $12.88$ on MUT-8). On dense faults (`MUT-1`, `MUT-2`, `MUT-3`, `MUT-4`), sparse faults (`MUT-5`, `MUT-8`), and directory faults (`MUT-9`), DCG-FlagOnly achieves the identical optimal $k_1 = 1.00$ [1.00, 1.00] as full DCG, confirming that the contract indicators (POSIX durability-contract priors instantiated for Pebble) are the primary driver of first-failure cost reduction.
-   - **Continuous Contract Severity Scoring (`ContractFeatures.ContractScore`):** Breaks ties within Tier 1 when multiple file classes or sync points are flagged within a trace—most visibly on **MUT-6** (second manifest sync drop, ~0.8% density), where full DCG achieves mean $k_1 = 1.00$ compared to $1.19$ for `DCG-FlagOnly`.
-   - **Pass 1 Category Interleaving & Pass 2 Violation Prioritization:** Pass 1 Tier 2 interleaves uncontracted barrier-adjacent candidates across write categories (`categoryOrder`), while Pass 2 Tier 3A prioritizes remaining violating non-representatives by contract tier, barrier proximity, and `ContractScore` after unique `StateKey` representatives are exhausted, increasing full-budget failure-curve area (`AUCNormFailures`) rather than altering $k_1$ or $S_{25}$.
+2. **Ordering after representative selection:** DCG and DCG-FlagOnly share scored representative selection. Similar discovery positions show that changing the subsequent ordering often made little difference on these settings. The comparison does not separate the effects of flags, continuous scores and representative selection.
 
-3. **$S_{25}$ Early-Budget Discovery & The ~40-State Equivalence Ceiling:**
-   On the evaluated 120-operation traces, full-budget discovery often approaches the available `StateKey` ceiling: DCG and R2 match at $S_{100}=28.00$ on `MUT-1`, $33.00$ on `MUT-2`, $27.00$ on `MUT-3`, $21.69$ on `MUT-4`, and $27.00$ on `MUT-9`. On `MUT-8`, DCG has median/mean $k_1=1.00/1.00$, compared with R2 $3.00/3.42$ and B0 $6.49/6.49$. Mean $S_{25}$ is DCG/R2/B0 $12.88/6.73/2.12$, and $S_{100}$ is $12.88/12.80/5.19$. Early-budget coverage therefore exposes differences that later saturation obscures. DCG/R2/B0 mean $S_{25}$ is $25.00/17.50/7.38$ on `MUT-1` and $25.00/17.75/3.31$ on `MUT-9`. These are failing-state coverage comparisons at a fixed candidate budget, not wall-clock throughput gains.
+3. **Budget matters:** On MUT-1, DCG and R2 each reach 28.00 failing feature classes on average within 100 picks, versus 17.66 for B0. On MUT-8, B0's median first-failure position is **5.00** and its mean is **6.49**. These are candidate counts, not wall-clock speedups; see the [per-strategy table](docs/benchmark-report.md) and [summary CSV](results/benchmark_summary.csv).
 
 ### 4. Parameterized & Stochastic Fault Generalization (MUT-X1..X5) and Out-of-Contract Control (MUT-X6)
 
 The parameterized $k$-index (`MUT-X1..X3`), stochastic probability-$p$ (`MUT-X4..X5`), and out-of-contract silent write-loss (`MUT-X6`) families were reevaluated without retuning at `0c79236b1982` (updating `v1.1.2-evaluation-freeze`, `f9202dfca579`). Across 12 analyzed in-contract settings, DCG records 246 wins, 1 loss, and 48 ties versus R2 (Holm-adjusted sign $p\le0.006$); the loss is on stochastic `MUT-X4_p04`. MUT-X6 remains a non-significant negative control (21/38/4, Holm $p=1.0$).
 
-Subsequently, `internal/strategy/dcg.go` and `internal/graph/features.go` were first frozen at Git tag **`v1.0-dcg-pr-freeze` (`67bbe7d`, 2026-11-02)** for the original chronological record of Evaluations 1–3 (Checkpoint, Direct L0 Ingest, and Workload Diversity), following the development and calibration of `DCG-PR` on Pebble `#5825` (§5.1). Commit `3c492bd` ("Harden crash replay, trace validation, and experiment accounting", 2026-11-19) later modified `internal/graph/features.go` and `internal/strategy/dcg.go` (238 insertions, 41 deletions) prior to `v1.1.2-evaluation-freeze` (`f9202dfca579`) for implementation and accounting corrections, and `0c79236b1982` regenerated the full Stage 1 and Stage 2 artifacts after final hygiene updates. Consequently, the active `0c79236b1982` campaign is an accounting-corrected reevaluation of those known settings rather than a new 0-byte-diff blind holdout:
-1. **Evaluation 1 (Intra-Class Subsystem Transfer — checkpoint race later fixed by `15b500fb`, §5.2)**: Evaluated across 32 seeds (`MUT-0` vs. `BARRIER-CKPT`).
+`v1.0-dcg-pr-freeze` (`67bbe7d`) records the original chronology after calibration on #5825. Commit `3c492bd` changed ranking and feature code before `v1.1.2-evaluation-freeze` (`f9202dfca579`). The `0c79236b1982` Stage 2 measurements reevaluate known settings:
+1. **Evaluation 1 (checkpoint-enabled workload, §5.2):** Any failure in 32 seeds per arm (`MUT-0` vs. `BARRIER-CKPT`).
 2. **Evaluation 2 (Cross-Channel Ordering — Direct L0 `db.Ingest` Cross-Channel Commit-Order Hole, §5.3)**: Evaluated across 32 seeds (`MUT-0` vs. pre-ingest WAL synchronization `BARRIER-INGEST`).
 3. **Evaluation 3 (Multi-Distribution Workload Suite, §8)**: 5 workload presets evaluated across 16 seeds and 4 fault models.
 
@@ -245,18 +240,16 @@ The revised campaign evaluates settings already known from the earlier studies; 
 
 ### 5. Storage Engine Case Studies (Pebble #5825, Checkpoint Directory Race & Direct L0 Ingest)
 
-CraConTest has been evaluated across two directory-sync crash bugs in Pebble v2.1.7 (issue #5825 and the checkpoint race later fixed by `15b500fb`) and one cross-channel commit-order prefix divergence in Direct L0 `db.Ingest`:
+The workloads exercise manifest rotation, checkpoint creation and direct ingestion on Pebble v2.1.7. Failure counts and first-failure positions apply to the measured workload; they are not counts by upstream issue.
 
 1. **Pebble #5825 (Manifest Rotation / Multi-Entry Directory Race) & `BARRIER-5825`:**
-   - Under 50% partial retention during manifest rotation, an unsynced directory entry for the new `MANIFEST-XXXXXX` file coexists with an unsynced removal of the old manifest, resulting in 58 failures across 25 of 32 failing seeds under unpatched `MUT-0` (deterministic partial-retention sampler).
+   - The workload with manifest rotation enabled had 58 failures across 25 of 32 baseline seeds under partial retention. These workload-level counts include initialization and are not restricted to rotations after client operations begin.
    - The `BARRIER-5825` intervention adds a parent-directory sync before marker creation; no failures are observed across the 32 evaluated seeds.
    - DCG-PR promotes candidates with coexisting unsynced directory entries (`UnsyncedDirEntryCount >= 2`), discovering the bug at median/mean $k_1=2.00/12.40$ versus DCG 203.00/243.84 and accounting-corrected B0 156.50/192.72.
 
-2. **Pebble Checkpoint Directory Race & `BARRIER-CKPT`:**
-   - In Pebble's checkpoint subsystem, during `db.Checkpoint(destDir)`, Pebble creates hard-linked SSTables, `MANIFEST`, and `marker.manifest.*` inside `destDir` before directory synchronization. Under 50% partial retention this yields 53 open failures across 31 of 32 MUT-0 seeds in the accounting-corrected reevaluation.
-   - Case Study 2 belongs to the same structural bug class as Case Study 1 (`#5825`) (multi-entry directory races in Pebble's `atomicfs` marker protocol), evaluating **intra-class subsystem transfer** of `dcg-pr` (from manifest rotation in `"db/"` to `db.Checkpoint` in `"checkpoint/"`), not generalization to an unseen bug class.
-   - The `BARRIER-CKPT` intervention (`internal/faults/faults.go:695-707`, inside `maybeSyncParentDir`) adds destination-directory synchronization; no checkpoint recovery failures are observed across the 32 evaluated seeds.
-   - This is intra-class transfer within Pebble's marker protocol, not a blind unseen bug class. DCG-PR records median/mean $k_1=246.00/156.90$ versus DCG 289.00/259.65, R2 261.00/271.70, and corrected B0 204.00/233.98; DCG-PR/R2 paired single-draw `k1_single` W/L/T is 23/8/0 (`19/12/0` on `k1_failure_mean`).
+2. **Checkpoint-enabled workload & `BARRIER-CKPT`:**
+   - Across the **whole workload**, the baseline had 53 failures on 31 of 32 seeds; the barrier arm had none. The barrier covers both primary and checkpoint directories. Thirteen baseline seeds first fail in FIFO order during initialization; on three it is the only failure. These counts do not establish checkpoint-specific discovery or transfer.
+   - For the first failure anywhere in the workload, DCG-PR median/mean $k_1=246.00/156.90$, versus DCG 289.00/259.65, R2 261.00/271.70 and B0 204.00/233.98. DCG-PR/R2 has 23/8/0 wins/losses/ties on `k1_single` and 19/12/0 on `k1_failure_mean`.
 
 3. **Direct L0 `db.Ingest` Cross-Channel Prefix Hole & `BARRIER-INGEST`:**
    - When external SSTables do not overlap active memtables, Pebble bypasses the WAL (`asFlushable = false`), allocating sequence number $s_2 > s_1$ and committing via `MANIFEST` sync (`vs.manifestFile.Sync()`) while earlier un-synced WAL writes at $s_1$ remain unpersisted. Upon a 0%-retention crash, $s_2$ survives via `MANIFEST` while $s_1 < s_2$ is discarded from the unsynced WAL. Under endpoint (`0%/100%`) retention, **22 of 32 seeds** exhibit prefix violations (276 total failures; seeds `3, 5, 7, 8, 9, 16, 20, 23, 26, 29` have 0 failures because randomly generated ingest keys overlapped the active memtable and took the `asFlushable = true` branch, which synchronously flushes the WAL via `commit.directWrite` at `commit.go:289`).
@@ -292,7 +285,7 @@ To examine selected Pebble v2.1.7 subsystems that perform multi-file and directo
 
 ### 8. Multi-Distribution Workload Diversity Suite
 
-To evaluate robustness and generalization across non-uniform key-value access distributions, CraConTest provides 5 distinct workload presets configured via `-preset` (`internal/workload/workload.go`; the key counts below are the calibrated preset defaults when `KeyCount == 0`, as used by the diversity benchmark, whereas CLI `record`/`benchmark` inherit `DefaultConfig()` `KeyCount = 64` or `DefaultMultiSeedBenchmarkConfig()` `KeyCount = 16` unless `key_count: 0` is set in `-spec`):
+The diversity benchmark uses five workload presets. With `-preset` and no explicit key count, `record` and `benchmark` use the preset defaults below. Set `-key-count` to override them; `record` also respects a key count explicitly supplied in its spec.
 1. `ycsb-a`: 50% update (`set`), 50% point read (`get`) over 8 hot keys (`keyCount = 8`) with periodic sync/flush.
 2. `ycsb-b`: 75% point read (`get`), 25% update (`set`, 3 reads per write operation via `i%4 == 3`, adapted from YCSB-B for 25-operation traces so multiple sync cycles occur per run) over 12 keys (`keyCount = 12`) with periodic sync/flush.
 3. `ycsb-f`: 50% standalone point read (`get`, even steps) and 50% read-modify-write two-key atomic batch transaction (odd steps: reading 2 keys via `Get` and updating 2 distinct keys atomically via `Batch`) over 8 keys (`keyCount = 8`) with periodic sync/flush.

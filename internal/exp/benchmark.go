@@ -1848,7 +1848,7 @@ func GenerateEmpiricalReportMarkdown(res *BenchmarkResult) string {
 	sb.WriteString("### 2.3 Evaluated Ranking Strategies\n\n")
 	sb.WriteString("1. **DCG (Durability-Contract Guided):** Ranks 0%-retention representatives by trace-derived POSIX durability contract features, Barrier Proximity, and Reverse Risk Horizon.\n")
 	sb.WriteString("2. **DCG-PR (Partial-Retention Prior):** Prioritizes intermediate-retention candidates with coexisting unsynced directory entries ahead of the 0% sweep.\n")
-	sb.WriteString("3. **DCG-FlagOnly (Ablation):** Shuffles uniformly within DCG contract-violation tiers to isolate boolean flag signal.\n")
+	sb.WriteString("3. **DCG-FlagOnly (Ordering Ablation):** Uses DCG's scored representatives and shuffles them within flagged and unflagged tiers; it does not isolate the binary flags alone.\n")
 	sb.WriteString("4. **R2 (State-Representative Random):** Shuffles 0%-retention `(StateKey)` representatives before non-representatives and remaining retention candidates.\n")
 	sb.WriteString("5. **R1 (0%-Retention-First Random):** Shuffles 0%-retention candidates uniformly ahead of remaining retention candidates.\n")
 	sb.WriteString("6. **B0 (Uniform Random):** Uniform baseline shuffle across the full candidate universe.\n")

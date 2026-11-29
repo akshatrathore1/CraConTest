@@ -1,7 +1,6 @@
 # Reproduction Runbook
 
-This runbook lists the commands that regenerate every table, figure and acceptance check
-in CraConTest, with the outputs and runtimes measured on Linux (go1.27.4 / go1.27.3, amd64).
+This runbook distinguishes recomputing tables from stored outcomes, replaying historical traces, and recording a new experiment. These operations answer different questions.
 
 **Determinism.** For a stored trace, candidate universe, and ranking configuration,
 replay, ranking, and offline evaluation are deterministic. Recovery classification also
@@ -11,24 +10,11 @@ flushes and compactions itself, so two recordings of the same workload can diffe
 events and therefore by a few candidates (for example 2,142, 2,144 and 2,150 candidates in
 three MUT-0 recordings of the main workload). This is why crash states are always rebuilt
 from a stored trace and never by re-running the engine. The committed run directories
-under `results/` are the reference data for every figure and table.
+under `results/` are the Stage 1 reference inputs; Stage 2 publishes summary and per-seed tables instead of individual traces.
 
-**Measured source and reference artifacts.** All 14 source-stamped Stage 2 CSVs in this
-release were generated from frozen source commit `0c79236b1982` (updating the prior
-`v1.1.2-evaluation-freeze` baseline `f9202dfca579`, with zero code changes under `internal/`,
-`cmd/`, `analysis/`, `experiments/`, `go.mod`, or `go.sum` after `0c79236b1982`); the
-`git_commit` stamp names the generating source commit rather than the data-export commit
-containing the CSV file. Use this release's `results/` tables for statistical reproduction.
+**Measurement provenance.** The 14 stamped Stage 2 CSVs name generating source `0c79236b1982`, not the commit containing the exports. The earlier `28cfc62..90b1ffe` exports instead identify `v1.1.2-evaluation-freeze` (`f9202dfca579`). Use the CSVs from the release checkout for statistical analysis. The current in-sample report and its two CSVs were exported together on Windows amd64 with Go 1.27.4; report wording was subsequently clarified without changing the measurements. The other CSV schemas do not record the runtime. See the [artifact ledger](../results/README.md#provenance-and-cross-validation-contract).
 
-Prior to `0c79236b1982`, release maintenance on `main` included non-ranking/hardening refactors
-across `internal/` (including code hygiene/helper extraction in `internal/strategy/dcg.go` and
-`internal/graph/features.go`), strategy-code label normalization (`c1` -> `b6`) in
-`results/casestudy_ingest_per_seed.csv` and `results/workload_diversity_per_seed.csv`,
-95% CI lower-bound clamping (`>= 1.00`) in `results/holdout_summary.csv` and
-`results/casestudy_pebble5825_summary.csv`, refreshed Stage 1 and Stage 2 artifacts,
-removal of redundant `results/plots/discovery_main_mut2.svg` and
-`results/plots/discovery_main_mut4.svg`, removal of internal target labels, and the Go
-`1.27.4` pin in `go.mod` and CI.
+The archived in-sample report at `90b1ffe` records Go 1.27.3. That runtime belongs to the earlier export, not the current in-sample run. Stage 1 retains the original traces and historical oracle outcomes present at `b636fef`; its discovery tables were evaluated offline from those outcomes. A fresh exploration with the Stage 2 oracle is not the reference experiment. Section 2 gives both reproduction paths.
 
 To regenerate measurements from the frozen implementation without replacing the final
 artifacts or disturbing an existing checkout, create a separate source worktree:
@@ -56,8 +42,7 @@ New runtime measurements (wall-clock timings) need not be byte-identical to the 
 
 ## 1. Build
 
-Prerequisites are Go 1.27.4 (pinned in `go.mod` and CI; the stored Stage 2 reference
-artifacts were measured on Go 1.27.3, Linux amd64, compatible `go1.27.x`), and Python 3.12 or newer
+Prerequisites are Go 1.27.4 (pinned in `go.mod` and CI) and Python 3.12 or newer
 for statistical analysis. The analysis dependency is pinned to `scipy==1.18.1`
 in `analysis/requirements.txt` (resolving `numpy` transitively); the reference statistical results were verified with CPython 3.15.2.
 On Windows PowerShell set `$env:CGO_ENABLED="0"`, build `cracontest.exe`, and use `python` or `py` in place of `python3`; run the race detector on Linux or WSL2.
@@ -123,13 +108,12 @@ values, a synchronous write every 10th mutation, an explicit flush every 100 ope
 Operation mix: 50% set, 20% get, 10% delete, 10% two-key batch, 5% range delete, 5% scan.
 Retention policies 0% and 100%.
 
-To re-run the full pipeline from scratch without disturbing the committed reference directories (which contain legacy `journal.ndjson` files without `context_hash` and the 4 canonical rankings `b0, b4, b5, b6` whereas `plan` now writes all 13 strategies), write to a fresh directory such as `/tmp/main_mut$m`:
+**New recordings, not the historical tables.** The following runs use the current recorder and oracle. The archived directories have historical journals and only four stored rankings (`b0, b4, b5, b6`). Do not overwrite them.
 
 ```bash
 # Linux / macOS
 for m in 0 1 2 3 4; do
-  d=/tmp/main_mut$m
-  rm -rf "$d"
+  d=$(mktemp -d)
   ./cracontest record   -spec experiments/configs/main.json -out $d -fault MUT-$m
   ./cracontest plan     -run $d
   ./cracontest explore  -run $d
@@ -141,14 +125,15 @@ done
 ```powershell
 # Windows PowerShell
 foreach ($m in 0..4) {
-  $d = Join-Path $env:TEMP "main_mut$m"
-  if (Test-Path $d) { Remove-Item -Recurse -Force $d }
+  $d = Join-Path $env:TEMP ("main_mut$m-" + [guid]::NewGuid().ToString('N'))
   .\cracontest.exe record   -spec experiments\configs\main.json -out $d -fault "MUT-$m"
   .\cracontest.exe plan     -run $d
   .\cracontest.exe explore  -run $d
   .\cracontest.exe evaluate -run $d -discovery "$d\discovery_main_mut$m.csv" -plot "$d\plot_main_mut$m.svg"
 }
 ```
+
+Historical reference results (not expected counts for a new recording):
 
 | Run | Fault | Trace events | Candidates | Outcomes | Failure kinds |
 |---|---|---|---|---|---|
@@ -162,8 +147,44 @@ foreach ($m in 0..4) {
 run. `evaluate` writes `curves.csv` and `positions.csv` into the run directory:
 `positions.csv` gives, for each ranking and for random order over 1,000 fixed seeds, the
 position of the first failure and the position at which every failure kind has appeared.
-To recompute curves and positions from a stored run without re-exploring, run only
-`evaluate`. If a run directory already holds a `journal.ndjson` whose `context_hash` matches the current trace, history, directory, timeout, and categories, `explore` reuses its finished outcomes; delete the journal, `outcomes.json` and `curves.csv` (or use a fresh directory) to explore again.
+
+**Reproduce the published rankings, curves and positions without recovery.** From the **release checkout**, copy a reference directory, then run `plan` before `evaluate`. This restores all 13 rankings. `evaluate` alone sees only the four that were shipped. Do not run `explore` on this copy. Example for `main_mut1`:
+
+```bash
+d=$(mktemp -d)
+cp -R results/main_mut1/. "$d"
+./cracontest plan -run "$d"
+./cracontest evaluate -run "$d" -discovery "$d/discovery.csv" -plot "$d/plot.svg"
+```
+
+```powershell
+$d = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N'))
+Copy-Item -LiteralPath results\main_mut1 -Destination $d -Recurse
+.\cracontest.exe plan -run $d
+.\cracontest.exe evaluate -run $d -discovery "$d\discovery.csv" -plot "$d\plot.svg"
+```
+
+**Reproduce the historical recovery classifications and signatures.** Use the oracle at `b636fef` on just the four inputs shown below, without a cached journal or outcome table. From the release checkout:
+
+```bash
+d=$(mktemp -d)
+git worktree add --detach "$d/source" b636fef
+mkdir "$d/run"
+for f in run trace history universe; do cp "results/main_mut1/$f.json" "$d/run/"; done
+go -C "$d/source" run ./cmd/cracontest explore -run "$d/run"
+git worktree remove "$d/source"
+```
+
+```powershell
+$d = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')))
+git worktree add --detach "$d\source" b636fef
+New-Item -ItemType Directory -Path "$d\run" | Out-Null
+foreach ($f in 'run','trace','history','universe') { Copy-Item "results\main_mut1\$f.json" "$d\run" }
+go -C "$d\source" run .\cmd\cracontest explore -run "$d\run"
+git worktree remove "$d\source"
+```
+
+Compare candidate identities, classes and signatures, not wall-clock timings. The archived MUT-1 main run has 865 violations and 15 signatures. Applying `0c79236b1982` to the **same trace** also found 865 violations, but only 10 signatures; its all-signature discovery positions are not the historical ones. To repeat a fresh exploration, use a fresh input directory; current journals resume only when the context matches.
 
 Figures: `results/plot_main_mut*.svg`. Tables: `results/discovery_main_mut*.csv` and
 `results/main_mut*/positions.csv`.
@@ -176,8 +197,7 @@ values, sync every 10th mutation, flush every 50 operations. Use it for a quick 
 ```bash
 # Linux / macOS
 for f in mut0:MUT-0 mut1:MUT-1; do
-  d=/tmp/smoke_${f%%:*}
-  rm -rf "$d"
+  d=$(mktemp -d)
   ./cracontest record   -spec experiments/configs/smoke.json -out $d -fault ${f#*:}
   ./cracontest plan     -run $d
   ./cracontest explore  -run $d
@@ -190,14 +210,15 @@ done
 # Windows PowerShell
 foreach ($pair in @("mut0:MUT-0", "mut1:MUT-1")) {
   $k, $fault = $pair -split ":"
-  $d = Join-Path $env:TEMP "smoke_$k"
-  if (Test-Path $d) { Remove-Item -Recurse -Force $d }
+  $d = Join-Path $env:TEMP ("smoke_$k-" + [guid]::NewGuid().ToString('N'))
   .\cracontest.exe record   -spec experiments\configs\smoke.json -out $d -fault $fault
   .\cracontest.exe plan     -run $d
   .\cracontest.exe explore  -run $d
   .\cracontest.exe evaluate -run $d -discovery "$d\discovery_$k.csv" -plot "$d\plot_$k.svg"
 }
 ```
+
+Historical reference results:
 
 | Run | Trace events | Candidates | Outcomes | Distinct signatures | Total time |
 |---|---|---|---|---|---|
@@ -210,12 +231,12 @@ To evaluate ranking strategies across both dense and sparse failure distribution
 
 ```bash
 # Linux / macOS
-./cracontest benchmark -csv /tmp/benchmark_summary.csv -per-seed-csv /tmp/benchmark_per_seed.csv
+./cracontest benchmark -report /tmp/benchmark-report.md -csv /tmp/benchmark_summary.csv -per-seed-csv /tmp/benchmark_per_seed.csv
 ```
 
 ```powershell
 # Windows PowerShell
-.\cracontest.exe benchmark -csv $env:TEMP\benchmark_summary.csv -per-seed-csv $env:TEMP\benchmark_per_seed.csv
+.\cracontest.exe benchmark -report $env:TEMP\benchmark-report.md -csv $env:TEMP\benchmark_summary.csv -per-seed-csv $env:TEMP\benchmark_per_seed.csv
 ```
 
 To run the paired statistical comparison across seeds:
@@ -230,7 +251,7 @@ python3 analysis/paired_stats.py results/benchmark_per_seed.csv "Seeded Benchmar
 python analysis/paired_stats.py results/benchmark_per_seed.csv "Seeded Benchmark Faults (32 seeds)" MUT-1 MUT-2 MUT-3 MUT-4 MUT-5 MUT-6 MUT-8 MUT-9
 ```
 
-The multi-seed benchmark runs 32 deterministic workload seeds (`42, 100..900, 1001..1022`; 120 operations, `SyncEvery = 8`, `FlushEvery = 40`) across `MUT-0` through `MUT-9` with automatic background compactions and table stats disabled (`DisableAutomaticCompactions: true`, `DisableTableStats: true`, and deterministic mid-workload compaction `CompactAt = 80` for `MUT-8`). Repeated-run tests cover the evaluated shapes, but recording remains schedule-sensitive as described at the start of this runbook; publication results therefore use the committed source-stamped traces and tables.
+The multi-seed benchmark runs 32 deterministic workload seeds (`42, 100..900, 1001..1022`; 120 operations, `SyncEvery = 8`, `FlushEvery = 40`) across `MUT-0` through `MUT-9` with automatic background compactions and table stats disabled (`DisableAutomaticCompactions: true`, `DisableTableStats: true`, and deterministic mid-workload compaction `CompactAt = 80` for `MUT-8`). Repeated-run tests cover the evaluated shapes, but recording remains schedule-sensitive as described at the start of this runbook; publication results therefore use the committed source-stamped Stage 2 tables.
 
 ### Benchmark Results Summary (32 Seeds)
 
@@ -316,9 +337,9 @@ python3 analysis/paired_stats.py results/casestudy_pebble5825_per_seed.csv "Pebb
 - **Barrier intervention:** Under `MUT-0`, 58 failures occur across 25 of 32 seeds, all at 50% partial retention. Under `BARRIER-5825`, which syncs the parent directory before creating the marker that references the pending `MANIFEST-xxxxxx`, no failures are observed across the 32 evaluated seeds. This controlled contrast supports the directory-ordering mechanism within the evaluated VFS model.
 - **Post-Hoc Partial-Retention Prior (`dcg-pr`):** Under `0c79236b1982`, standard `dcg` prioritizes 0%-retention candidates first and requires median $k_1 = \mathbf{203.00}$ [195.00, 264.00] (mean 243.84) to discover the partial-retention failure. `dcg-pr` tracks `UnsyncedDirEntryCount >= 2` and discovers the first failure at median $k_1 = \mathbf{2.00}$ [2.00, 5.00] (mean 12.40, S25 = 1.84, S100 = 1.84, AUC Failures = 0.9112, AUC Bugs = 0.9786), compared with accounting-corrected uniform random B0 median $k_1 = 156.50$ (mean 192.72) and representative B5 median $k_1 = 62.00$ (mean 57.68).
 
-### 4.4 Intra-Class Subsystem Transfer Case Study: Pebble Checkpoint Directory Race (32 Seeds, MUT-0 vs BARRIER-CKPT)
+### 4.4 Checkpoint-enabled workload (32 seeds, MUT-0 vs BARRIER-CKPT)
 
-To evaluate the checkpoint directory race present in Pebble v2.1.7 and later fixed upstream by commit `15b500fb`, the holdout benchmark compares `MUT-0` with the `BARRIER-CKPT` intervention across 32 seeds under 0%, 50%, and 100% retention with `-checkpoint-at 60`:
+This benchmark measures time in candidate tests to **any workload failure**, including primary database initialization. It does not identify checkpoint-specific failures. The intervention covers both primary and checkpoint directories.
 
 ```bash
 # Linux / macOS
@@ -347,7 +368,7 @@ python3 analysis/paired_stats.py results/casestudy_checkpoint_per_seed.csv "Pebb
 ```
 
 #### Results Summary:
-- **Barrier intervention:** In Pebble `db.Checkpoint("checkpoint")`, checkpoint manifest and marker pointer files (`marker.manifest.*`) are written before `dir.Sync()`. Under 50% partial retention, checkpoint recovery fails on 31 of 32 seeds (53 total failures). Under `BARRIER-CKPT`, which adds parent-directory synchronization around the relevant entries, no failures are observed across the 32 evaluated seeds.
+- **Barrier intervention:** The whole workload had 53 failures on 31 of 32 baseline seeds and none under `BARRIER-CKPT`. On 13 seeds, FIFO first fails before the first client operation; three have no other failure. Do not interpret these counts or discovery positions as checkpoint-only results.
 - **Accounting-Corrected Prior Discovery (`dcg-pr`):** Under `0c79236b1982`, `dcg-pr` records median $k_1 = \mathbf{246.00}$ [3.00, 307.00] (mean 156.90, S25 = S100 = 0.55, AUC Failures = 0.6346, AUC Bugs = 0.7337), compared with DCG median/mean 289.00/259.65, R2 261.00/271.70, and corrected B0 204.00/233.98. The paired DCG-PR/R2 comparison is 23 wins, 8 losses, and 0 ties on single-draw `k1_single` (`19/12/0` on `k1_failure_mean`).
 
 ### 4.5 MUT-5 Universe-Scaling Benchmark (ops ∈ {120, 300, 600, 1200})
@@ -369,7 +390,7 @@ Outputs: `results/scaling_mut5_per_seed.csv` and `results/scaling_mut5_summary.c
 #### Results Summary:
 - Candidate universes scale from ~338 (120 ops) to ~2,958 (1,200 ops).
 - DCG has median and mean $k_1 = 1.00$ at each of the four evaluated scales; this finite experiment does not establish asymptotic complexity.
-- Baseline discovery positions increase over the evaluated range: B0's mean of per-seed rounded shuffle medians from 26.62 to 220.62, B2 (LIFO) from 260.50 to 2,881.00, and R2 from 12.00 to 80.62.
+- Baseline discovery positions increase over the evaluated range: B0's mean of per-seed shuffle medians from 26.62 to 220.62, B2 (LIFO) from 260.50 to 2,881.00, and R2 from 12.00 to 80.62.
 - Mean planning/ranking time is 12.2 ms (max 18.0 ms) at 1,200 operations (approximately 2,958 candidates), as recorded in `scaling_mut5_summary.csv`.
 
 ### 4.6 Multi-Shape Null-Control Verification (108 Runs, 0 False Alarms)
@@ -418,7 +439,7 @@ go run ./cmd/cracontest benchmark -faults MUT-0 -seeds 42,100,777 -ops 80 -inges
 ```
 
 #### Results Summary:
-- **0 lost durably-committed keys** across all 9 runs (5,415 candidate states), with no durably-committed data loss observed in these workloads.
+- **0 `durably_committed` violations** across all 9 runs (5,424 candidate states).
 - **0 engine recovery panics or hangs**.
 - **Workload A (External SSTable Ingestion):** 0 lost committed keys. 40 prefix violations across seeds 42 (15) and 777 (25) reveal a cross-channel commit-order hole on direct L0 ingest: when `db.Ingest` takes the non-overlapping direct L0 shortcut (`asFlushable = false`), Pebble allocates sequence number $s_2 > s_1$ (`ingest.go:1703`) and syncs `MANIFEST` (`version_set.go:649`) without syncing the active `.log` WAL containing preceding `NoSync` writes at sequence number $s_1 < s_2$. Upon a 0%-retention crash, $s_2$ survives via `MANIFEST` while $s_1$ is lost from the unsynced `WAL`, creating a cross-channel sequence hole (whereas overlapping flushable ingest syncs the shared WAL at `commit.go:289` and preserves strict prefix order).
 - **Workload B (Live Format-Version Ratcheting):** 0 violations, 0 panics, and 3 open errors under 50% retention at initial database creation cutoffs (0 on seed 42, 2 on seed 100, 1 on seed 777).
@@ -431,7 +452,7 @@ go run ./cmd/cracontest benchmark -faults MUT-0 -seeds 42,100,777 -ops 80 -inges
 | G1 replay fidelity | `go test -v -run 'TestGateG1$' ./internal/replay` | 2,322 events, 20/20 seeded cutoffs byte-identical to the live 100% clone; every replayed state recovers | 0.1 s |
 | G2 null control | `go test -v -run 'TestGateG2$' ./internal/workload` | every endpoint candidate of a fresh 1,000-op MUT-0 recording (≈2,140) valid; 0 violations, open errors, panics, hangs or oracle errors | 7 s |
 | G3 graph labels | `go test -v -run 'TestGateG3$' ./internal/graph` | ≈2,510 events, ≈1,073 cutoffs, ≈173 distinct state keys, Semantic=1 on 96% of cutoffs, build time ≈12 ms | 0.05 s |
-| G4 discovery curves | `go test -v -run 'TestGateG4$|TestMainRunArtifacts' ./internal/exp` | curves recomputed from the stored smoke and main tables match the committed `results/discovery_*.csv`; nothing re-executed | 0.5 s |
+| G4 discovery curves | `go test -v -run TestGateG4 ./internal/exp` and `go test -v -run TestMainRunArtifacts ./internal/exp` | curves recomputed from the stored smoke and main tables match the committed `results/discovery_*.csv`; nothing re-executed | 0.5 s |
 | Real-disk recovery | `go test -v -run TestRealDisk ./internal/recovery` | 200 synced keys survive a clean close and an abrupt child-process exit on `vfs.Default` | 1.6 s |
 | Subsystem discovery | `go test -v -run TestSubsystemDiscovery ./internal/exp` | 9 rows validated in `results/subsystem_discovery.csv`; 0 durably committed violations, 0 panics | <0.01 s |
 

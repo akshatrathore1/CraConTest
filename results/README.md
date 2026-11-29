@@ -8,7 +8,7 @@ The artifacts in `results/` are organized into two distinct stages:
 
 ## Stage 1: Single-Run Reference Directories & Discovery Curves
 
-Stage 1 contains full trace, execution history, candidate universe, crash exploration journal, outcome table, ranking permutations, and discovery curves for single-seed (`Seed=42`) workloads. These committed artifacts serve as the fixed regression baseline and are guarded by continuous integration tests (`TestGateG4` and `TestMainRunArtifactsMatchStoredTables` in `internal/exp`):
+Stage 1 retains single-seed (`Seed=42`) traces, histories, candidate universes, journals and historical outcome tables. All seven sets of candidate identities, classes and signatures reproduce with the oracle at `b636fef`; `c231463` introduced the MUT-1 category signatures. Later ranking and discovery exports evaluated those outcomes offline, not with a new oracle. The [runbook](../docs/reproduce.md#2-main-experiment-1000-operation-workload) distinguishes replaying the historical oracle from regenerating the 13 rankings. `TestGateG4` and `TestMainRunArtifactsMatchStoredTables` check cached discovery curves, not a fresh exploration.
 
 1. **Smoke Run Directories (`results/smoke_mut0`, `results/smoke_mut1`):**
    - Workload: 100 operations, Seed 42, 16 keys, 64-byte values (`experiments/configs/smoke.json`).
@@ -29,13 +29,13 @@ Stage 1 contains full trace, execution history, candidate universe, crash explor
 
 ## Stage 2: Multi-Seed Benchmark & Holdout CSV Tables
 
-Stage 2 stores aggregated 95%-confidence-interval summaries and unaggregated per-seed discovery tables across multi-seed benchmark evaluations (120 operations/seed, 32 deterministic seeds: `42, 100..900, 1001..1022`). These tables enable full statistical reproduction and hypothesis testing via `analysis/paired_stats.py` without requiring the repository to commit hundreds of megabytes of raw per-run trace and universe JSONs.
+Stage 2 publishes summary and per-seed tables. The in-sample benchmark uses 32 workload seeds and 120 operations per seed; other suites have the designs listed below. The per-seed CSVs reproduce the paired analyses in `analysis/paired_stats.py`. They do not contain every shuffle draw or trace; rebuilding the pooled shuffle quantiles and their two-stage intervals requires running the frozen generator.
 
 Under `0c79236b1982` (updating `v1.1.2-evaluation-freeze`), the main benchmark records per-seed means over 100 shuffles for `R1`, `R2`, `DCG-FlagOnly`, and `B0`; B0 also records medians and percentiles. Only uniform B0 permutations have the theoretical expectation $E[K_1]=(N+1)/(m+1)$ for $m>0$. Finite shuffle means estimate their respective ranking distributions; the uniform expectation does not apply to guided or partitioned strategies. Descriptive means and paired single-ranking tests are separate estimands in `analysis/paired_stats.py`.
 
 1. **In-Sample Multi-Seed Benchmark (`results/benchmark_summary.csv`, `results/benchmark_per_seed.csv`):**
    - Scope: nine exported fault models (`MUT-1` through `MUT-9`, 288 seed/fault runs), plus a separate 32-seed `MUT-0` control. The control is not included in these two CSVs.
-   - `benchmark_summary.csv`: Aggregated summary statistics across 32 seeds for each of the 13 strategies (`dcg`, `dcg-pr`, `dcg-flag-only`, `r2`, `r1`, `b6`, `b0`, `b7`, `b5`, `b4`, `b1`, `b2`, `b3`), including median and mean $k_1$ with 95% bootstrap confidence intervals, $S_{25}$, $S_{100}$, normalized AUC, and theoretical random expectation.
+   - `benchmark_summary.csv`: Summary statistics for the 13 strategies. Randomized strategies use a two-stage seed/shuffle bootstrap; deterministic strategies use Student's $t$ intervals for means and bootstrap intervals for medians. $S_{25}$ and $S_{100}$ count failing `(StateKey, retention)` classes at fixed candidate budgets, not distinct disk images or exhaustive coverage.
    - `benchmark_per_seed.csv`: 3,744 rows of per-seed, per-strategy discovery metrics for the 288 exported runs, including `fault_id`, `seed`, `universe_size`, `total_failures`, `strategy_code`, `k1_single`, `s25_single`, and shuffle-mean discovery columns.
 
 2. **Holdout & Out-of-Contract Benchmark (`results/holdout_summary.csv`, `results/holdout_per_seed.csv`):**
@@ -55,10 +55,10 @@ Under `0c79236b1982` (updating `v1.1.2-evaluation-freeze`), the main benchmark r
    - `casestudy_pebble5825_summary.csv`: Aggregated summary statistics across 32 seeds comparing standard DCG, DCG-PR (`dcg-pr`), DCG Flag-Only, R2, R1, and baseline search heuristics.
    - `casestudy_pebble5825_per_seed.csv`: Unaggregated per-seed discovery metrics across 32 seeds. Standard DCG prioritizes 0% retention first (median/mean $k_1=203.00/243.84$); post-hoc `dcg-pr` discovers the failure at 2.00/12.40, compared with accounting-corrected B0 156.50/192.72 and representative B5 62.00/57.68.
 
-4. **Intra-Class Subsystem Transfer Case Study: Pebble Checkpoint Directory Race (`results/casestudy_checkpoint_summary.csv`, `results/casestudy_checkpoint_per_seed.csv`):**
-   - Scope: Post-Freeze Evaluation 1 evaluates the checkpoint directory race present in Pebble v2.1.7 and later fixed upstream by `15b500fb`. The benchmark uses 32 deterministic seeds (`42, 100..900, 1001..1022`), retention policies 0%, 50%, and 100%, and `-checkpoint-at 60`.
-   - `MUT-0` (unfaulted baseline): Pebble `db.Checkpoint("checkpoint")` writes checkpoint manifest and marker pointer files before `dir.Sync()`. Under 50% partial retention, reopening fails on 31 of 32 seeds (53 total failures).
-   - `BARRIER-CKPT` (Checkpoint Directory Barrier Control): Adds immediate parent-directory syncs when writing checkpoint manifests and markers. No checkpoint recovery failures are observed across the 32 evaluated seeds.
+4. **Checkpoint-enabled workload (`results/casestudy_checkpoint_summary.csv`, `results/casestudy_checkpoint_per_seed.csv`):**
+   - Scope: 32 seeds, 0%, 50%, and 100% retention, `-checkpoint-at 60`. All metrics count failures anywhere in the workload, not just in the destination directory.
+   - `MUT-0`: 53 failures on 31 seeds. Thirteen seeds have a FIFO failure before the first checkpoint; on seeds 600, 1007 and 1022 it is the only failure. The CSV does not identify the exact number attributable to checkpoints.
+   - `BARRIER-CKPT`: the parent-directory barrier covers both primary and checkpoint markers; no failures were observed in 32 runs. This comparison does not isolate subsystem transfer.
    - `casestudy_checkpoint_summary.csv`: Accounting-corrected DCG-PR median/mean $k_1=246.00/156.90$ (AUC Failures 0.6346, AUC Bugs 0.7337), versus DCG 289.00/259.65, R2 261.00/271.70, and B0 204.00/233.98. The paired DCG-PR/R2 result is 23/8/0 on single-draw `k1_single` (`19/12/0` on `k1_failure_mean`).
    - `casestudy_checkpoint_per_seed.csv`: Unaggregated per-seed discovery metrics across all 32 seeds.
 
@@ -66,7 +66,7 @@ Under `0c79236b1982` (updating `v1.1.2-evaluation-freeze`), the main benchmark r
    - Scope: Scaling behavior of prioritization strategies on `MUT-5` (single WAL sync drop) across operations $\in \{120, 300, 600, 1200\}$ and 8 seeds ($\in \{42, 100, 200, 300, 400, 500, 600, 700\}$), generating candidate universes from ~338 to ~2,958 candidates.
    - `scaling_mut5_summary.csv`: Summary metrics across the 4 operation counts showing mean and median $k_1$ for DCG, R2, R1, B0, and B2 (LIFO), along with average planning and exploration times.
    - `scaling_mut5_per_seed.csv`: Unaggregated per-seed, per-ops run metrics (32 runs total) recording `ops, seed, universe_size, k1_dcg, k1_r2, k1_r1, k1_b0, k1_b2, plan_rank_ms, explore_total_ms`.
-   - Key findings: DCG has $k_1 = 1.00$ at each of the four evaluated operation counts. Over the same measured range, B0's mean of per-seed rounded shuffle medians increases from 26.62 to 220.62 and B2 (LIFO) from 260.50 to 2,881.00. These finite measurements do not establish asymptotic growth rates. Mean planning and ranking time reaches 12.2 ms (max 18.0 ms) at approximately 3,000 candidates.
+   - Key findings: DCG has $k_1 = 1.00$ at each of the four evaluated operation counts. Over the same measured range, B0's mean of per-seed shuffle medians increases from 26.62 to 220.62 and B2 (LIFO) from 260.50 to 2,881.00. These finite measurements do not establish asymptotic growth rates. Mean planning and ranking time reaches 12.2 ms (max 18.0 ms) at approximately 3,000 candidates.
 
 6. **Multi-Shape Null-Control Verification (`results/null_control_multishape.csv`):**
    - Scope: Extended empirical false-alarm verification across 12 distinct workload shapes (varying operations $\in [80, 300]$, key counts $\in [8, 64]$, value sizes $\in [32, 256]$ bytes, sync intervals $\in [4, 12]$, flush intervals $\in [25, 60]$, and compactions) and 9 seeds ($42, 100..800$) on `MUT-0` at 0%/100% retention policies (108 runs total).
@@ -124,10 +124,10 @@ python3 analysis/paired_stats.py results/casestudy_checkpoint_per_seed.csv "Pebb
 
 - **14 accounting-corrected CSVs carrying `git_commit = 0c79236b1982`:** all Stage 2 benchmark, holdout, case-study, workload-diversity, null-control, and subsystem-discovery CSVs. B0 `*_mean` fields are true shuffle means under the `0c79236b1982` regeneration (updating `v1.1.2-evaluation-freeze`, `f9202dfca579`).
 
-- **All 14 Stage 2 CSVs carrying a `git_commit` column identify `0c79236b1982`**, the current frozen source commit (`0` bytes changed under `internal/`, `cmd/`, `analysis/`, `experiments/`, `go.mod`, or `go.sum` between `0c79236b1982` and the data-export commit). `git_commit = 0c79236b1982` names the generating source commit rather than the data-export commit containing the CSV file. Earlier artifacts (`v1.1.2-evaluation-freeze` `f9202dfca579` and `v1.0-dcg-pr-freeze` `67bbe7d`) remain reachable through Git history and their immutable tags; they are not mixed into current tables.
+- **Source vs. export:** `v1.1.2-evaluation-freeze` (`f9202dfca579`) generated the earlier `28cfc62..90b1ffe` export. The current 14 stamped files identify `0c79236b1982`. The in-sample summary, per-seed CSV and report were exported in a single clean run on Windows amd64, Go 1.27.4. Subsequent report edits describe the estimator and ablation; they do not change rankings or measurements. The other families retain their own exports; their CSVs do not record runtime or OS. Stage 1 uses the historical outcomes described above, not Stage 2 oracle signatures.
 
-- **Regeneration Provenance & Release Hygiene:** Following `v1.1.2-evaluation-freeze` (`f9202dfca579`), non-ranking maintenance on `main` (including Go `1.27.4` in `go.mod` and CI, helper extraction, label normalization `c1` -> `b6`, 95% CI lower-bound clamping `>= 1.00`, and removal of internal target labels) was committed at `0c79236b1982`, and all Stage 1 and Stage 2 artifacts in `results/` and `docs/` were regenerated cleanly from `0c79236b1982`.
+  The clean in-sample run reproduced the existing CSV bytes: SHA-256 `9c56f9153bb219105e52391c05f75ea8e1683fe4f80d122641593e135b4dfae1` for [the summary](benchmark_summary.csv) and `bebceace695d9c6ba9a2bfbedfc95f30464081995858135ba97468f4a7efe9e4` for [the per-seed table](benchmark_per_seed.csv). The [benchmark report](../docs/benchmark-report.md) records the revision and time of that run.
 
-- **9 Fixed-Schema Regression CSVs Without a `git_commit` Column:**
+- **9 top-level fixed-schema CSVs without a `git_commit` column** (in addition to the 14 per-run Stage 1 files):
   - **7 Stage 1 Single-Run Discovery Curve Tables:** `discovery_mut0.csv` and `discovery_mut1.csv` guarded byte-for-byte by `TestGateG4` (`internal/exp/gate_g4_test.go:20-95`); `discovery_main_mut0.csv` through `discovery_main_mut4.csv` guarded byte-for-byte by `TestMainRunArtifactsMatchStoredTables` (`internal/exp/main_artifacts_test.go:15-56`).
   - **2 Trace-Length Scaling Tables:** `scaling_mut5_per_seed.csv` validated read-only by `TestScalingMUT5` via `validateScalingCSV` (`internal/exp/scaling_test.go:17-75`), and both `scaling_mut5_per_seed.csv` and `scaling_mut5_summary.csv` regenerated together by `TestScalingMUT5 -update` (`internal/exp/scaling_test.go:77-115`).

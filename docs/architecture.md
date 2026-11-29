@@ -117,12 +117,11 @@ crash candidates, and rank them by strategy.
   (`AckSyncMissing`, `DanglingTableCount`—covering dangling tables and uncommitted manifest edits via `manifestDirtyUncommitted`—`UnsyncedDirectoryRename`,
   `HasClosedDirtyLog`, `UnsyncedDirEntryCount`, `ContractScore`) computed causally from trace prefixes
   (`internal/graph/features.go`) without inspecting recovery outcomes.
-- **Persistence State Equivalence (`StateKey`)**: partitions crash candidates into
-  canonical equivalence classes. `StateKey` represents a two-sided approximation:
-  finer-grained than the physical disk image on pending entries (since `keyPending`
-  records the creating `trace.Event` ID), and coarser than the consistency oracle
-  (aggregating dirty byte spans without tracking client acknowledgment history or
-  overwritten spans).
+- **Persistence-feature classes (`StateKey`)**: the key hashes dirty spans and
+  pending namespace operations, not the durable file contents or client history.
+  Distinct images can share a key, and the creating event ID on a pending entry
+  can distinguish keys for identical images. Equal keys do not guarantee equal
+  oracle verdicts. Coverage counts `(StateKey, retention)` classes, not disk images.
 - A **candidate universe** *U*: each candidate is a tuple
   *(event cutoff k, retention percentage, seed)*.
   - *k*: after one-based events `1..k`; zero is before the trace.

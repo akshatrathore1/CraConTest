@@ -852,11 +852,11 @@ func GenerateMultiSeedReportMarkdown(res *BenchmarkResult) string {
 
 	sb.WriteString("# CraConTest: Multi-Seed Evaluation Across Fault Models\n\n")
 	sb.WriteString(fmt.Sprintf("**Date:** %s  \n", dateStr))
-	sb.WriteString(fmt.Sprintf("**Git Commit:** `%s`  \n", commit))
+	sb.WriteString(fmt.Sprintf("**Git Commit:** `%s`\n\n", commit))
 	sb.WriteString(fmt.Sprintf("**Evaluation Engine:** CockroachDB Pebble %s (Go runtime: %s)  \n", pebbleVersion, goVersion))
 	sb.WriteString(fmt.Sprintf("**Workload Seeds (%d):** `%v`  \n", len(res.Config.WorkloadSeeds), res.Config.WorkloadSeeds))
 	sb.WriteString(fmt.Sprintf("**Retention Policies:** `%s`  \n", policiesStr))
-	sb.WriteString(fmt.Sprintf("**Execution Time:** %.2f seconds total  \n", res.TotalDuration.Seconds()))
+	sb.WriteString(fmt.Sprintf("**Execution Time:** %.2f seconds total\n\n", res.TotalDuration.Seconds()))
 	if res.MUT0Runs > 0 {
 		sb.WriteString(fmt.Sprintf("**Null Control (MUT-0):** %d observed failures across %d evaluated seeds at %s retention  \n\n",
 			res.MUT0Violations, res.MUT0Runs, policiesStr))
@@ -953,7 +953,7 @@ func GenerateMultiSeedReportMarkdown(res *BenchmarkResult) string {
 	sb.WriteString("### 2.3 Evaluated Ranking Strategies\n\n")
 	sb.WriteString("1. **DCG (Durability-Contract Guided):** Trace-derived durability-contract analysis that prioritizes concrete durability contract violations (dangling table references, uncommitted directory renames, dropped WAL sync records) before exploring uncontracted state representatives.\n")
 	sb.WriteString("2. **DCG-PR (Partial-Retention Prior):** Variant of DCG that promotes partial-retention cutoffs with coexisting unsynced directory entries (coinciding with `DCG` under endpoint 0%/100% benchmark policies).\n")
-	sb.WriteString("3. **DCG-FlagOnly (Contract-Flag Ablation):** Partitions candidate space strictly by contract violation flags without secondary scoring heuristics.\n")
+	sb.WriteString("3. **DCG-FlagOnly (Ordering Ablation):** Uses the same scored representative selection as DCG, then shuffles representatives within flagged and unflagged tiers. This comparison does not isolate the binary flags alone.\n")
 	sb.WriteString("4. **RHG (Reachability-Hazard Guided / B7):** Scores cutoffs by reachable uncommitted mutations and hazard surfaces.\n")
 	sb.WriteString("5. **R2 (State-Representative Random):** Partitions 0% retention candidates into equivalence classes by canonical `StateKey`, selects boundary-adjacent representatives within each `StateKey` class before shuffling classes, and tests redundant cutoffs afterward.\n")
 	sb.WriteString("6. **R1 (0%-Retention-First Random):** Partitions universe into 0% unsynced data retention and 100% retention; evaluates 0% retention first in random order.\n")
@@ -962,6 +962,7 @@ func GenerateMultiSeedReportMarkdown(res *BenchmarkResult) string {
 
 	sb.WriteString("---\n\n")
 	sb.WriteString("## 3. Empirical Results & Statistical Summary\n\n")
+	sb.WriteString("$S_{25}$ and $S_{100}$ count distinct failing `(StateKey, retention)` classes within the first 25 and 100 picks, respectively, or the whole universe if smaller. They do not count distinct disk images.\n\n")
 
 	stratsOrder := []string{"dcg", "dcg-pr", "dcg-flag-only", "b7", "r2", "r1", "b6", "b5", "b4", "b1", "b2", "b3", "b0"}
 	for idx, fid := range allFaults {
@@ -1043,7 +1044,7 @@ func GenerateMultiSeedReportMarkdown(res *BenchmarkResult) string {
 			dcgM6, okD6 := mut6Summ.StrategySummaries["dcg"]
 			flagM6, okF6 := mut6Summ.StrategySummaries["dcg-flag-only"]
 			if okD6 && okF6 {
-				sb.WriteString(fmt.Sprintf("- **MUT-6 Tie-Breaking (`ContractScore`):** Full DCG achieved mean $k_1 = %.2f$ compared to %.2f for `DCG-FlagOnly`.\n",
+				sb.WriteString(fmt.Sprintf("- **MUT-6 ordering comparison:** Full DCG achieved mean $k_1 = %.2f$ compared to %.2f for `DCG-FlagOnly`.\n",
 					dcgM6.K1FailureMean, flagM6.K1FailureMean))
 			}
 		}

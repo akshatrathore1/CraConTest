@@ -1,11 +1,13 @@
 # CraConTest: Multi-Seed Evaluation Across Fault Models
 
 **Date:** 2026-11-29  
-**Git Commit:** `0c79236b1982-dirty`  
+**Git Commit:** `0c79236b1982`
+
 **Evaluation Engine:** CockroachDB Pebble v2.1.7 (Go runtime: go1.27.4)  
 **Workload Seeds (32):** `[42 100 200 300 400 500 600 700 800 900 1001 1002 1003 1004 1005 1006 1007 1008 1009 1010 1011 1012 1013 1014 1015 1016 1017 1018 1019 1020 1021 1022]`  
 **Retention Policies:** `0%/100%`  
-**Execution Time:** 214.13 seconds total  
+**Execution Time:** 213.58 seconds total
+
 **Null Control (MUT-0):** 0 observed failures across 32 evaluated seeds at 0%/100% retention  
 
 ---
@@ -52,7 +54,7 @@ Observed comparison:
 
 1. **DCG (Durability-Contract Guided):** Trace-derived durability-contract analysis that prioritizes concrete durability contract violations (dangling table references, uncommitted directory renames, dropped WAL sync records) before exploring uncontracted state representatives.
 2. **DCG-PR (Partial-Retention Prior):** Variant of DCG that promotes partial-retention cutoffs with coexisting unsynced directory entries (coinciding with `DCG` under endpoint 0%/100% benchmark policies).
-3. **DCG-FlagOnly (Contract-Flag Ablation):** Partitions candidate space strictly by contract violation flags without secondary scoring heuristics.
+3. **DCG-FlagOnly (Ordering Ablation):** Uses the same scored representative selection as DCG, then shuffles representatives within flagged and unflagged tiers. This comparison does not isolate the binary flags alone.
 4. **RHG (Reachability-Hazard Guided / B7):** Scores cutoffs by reachable uncommitted mutations and hazard surfaces.
 5. **R2 (State-Representative Random):** Partitions 0% retention candidates into equivalence classes by canonical `StateKey`, selects boundary-adjacent representatives within each `StateKey` class before shuffling classes, and tests redundant cutoffs afterward.
 6. **R1 (0%-Retention-First Random):** Partitions universe into 0% unsynced data retention and 100% retention; evaluates 0% retention first in random order.
@@ -62,6 +64,8 @@ Observed comparison:
 ---
 
 ## 3. Empirical Results & Statistical Summary
+
+$S_{25}$ and $S_{100}$ count distinct failing `(StateKey, retention)` classes within the first 25 and 100 picks, respectively, or the whole universe if smaller. They do not count distinct disk images.
 
 ### 3.1 MUT-1 Evaluation (32 Seeds, 32 Active w/ Failures: Avg 311 Candidates, Density: 36.4%)
 
@@ -268,7 +272,7 @@ On **MUT-5** ($k=1$ WAL sync drop across 32 active seeds):
 On **MUT-9** ($k=1$), DCG observed mean $S_{25} = 25.00$ (R2: 17.75, B0: 3.31) and mean $S_{100} = 27.00$ (R2: 27.00, B0: 9.79). On **MUT-8**, DCG observed mean $S_{25} = 12.88$ (R2: 6.73, B0: 2.12) and mean $S_{100} = 12.88$ (R2: 12.80, B0: 5.19).
 
 - **DCG-FlagOnly Ablation:** Mean $k_1 = 1.00$ / $S_{25} = 25.00$ on MUT-9 and mean $k_1 = 1.00$ / $S_{25} = 12.88$ on MUT-8.
-- **MUT-6 Tie-Breaking (`ContractScore`):** Full DCG achieved mean $k_1 = 1.00$ compared to 1.19 for `DCG-FlagOnly`.
+- **MUT-6 ordering comparison:** Full DCG achieved mean $k_1 = 1.00$ compared to 1.19 for `DCG-FlagOnly`.
 
 ### 4.3 MUT-8 Evaluation (Compaction-Triggered SST Sync Drop)
 
