@@ -14,23 +14,21 @@ from a stored trace and never by re-running the engine. The committed run direct
 under `results/` are the reference data for every figure and table.
 
 **Measured source and reference artifacts.** All 14 source-stamped Stage 2 CSVs in this
-release were generated from `v1.1.2-evaluation-freeze` (`f9202dfca579`, exported in
-data-only commits `28cfc62..90b1ffe` with zero code changes under `internal/`, `cmd/`, or
-`analysis/`); the `git_commit` stamp names the generating source commit rather than the
-export commit containing the CSV file. Because their final exports were published after the
-source freeze, the tag's own checked-in CSVs still contain earlier campaign results. Use
-this release's `results/` tables for statistical reproduction.
+release were generated from frozen source commit `0c79236b1982` (updating the prior
+`v1.1.2-evaluation-freeze` baseline `f9202dfca579`, with zero code changes under `internal/`,
+`cmd/`, `analysis/`, `experiments/`, `go.mod`, or `go.sum` after `0c79236b1982`); the
+`git_commit` stamp names the generating source commit rather than the data-export commit
+containing the CSV file. Use this release's `results/` tables for statistical reproduction.
 
-Subsequent release maintenance on `main` (including the final release commit, after which
-the repository is frozen) includes non-ranking/hardening refactors across `internal/`
-(including code hygiene/helper extraction in `internal/strategy/dcg.go` and
+Prior to `0c79236b1982`, release maintenance on `main` included non-ranking/hardening refactors
+across `internal/` (including code hygiene/helper extraction in `internal/strategy/dcg.go` and
 `internal/graph/features.go`), strategy-code label normalization (`c1` -> `b6`) in
 `results/casestudy_ingest_per_seed.csv` and `results/workload_diversity_per_seed.csv`,
 95% CI lower-bound clamping (`>= 1.00`) in `results/holdout_summary.csv` and
-`results/casestudy_pebble5825_summary.csv`, refreshed `results/discovery_main_mut1.csv` /
-`results/discovery_main_mut4.csv` and `results/plot_main_mut1.svg`, removal of redundant
-`results/plots/discovery_main_mut2.svg` and `results/plots/discovery_main_mut4.svg`, and
-the Go `1.27.4` pin in `go.mod` and CI.
+`results/casestudy_pebble5825_summary.csv`, refreshed Stage 1 and Stage 2 artifacts,
+removal of redundant `results/plots/discovery_main_mut2.svg` and
+`results/plots/discovery_main_mut4.svg`, removal of internal target labels, and the Go
+`1.27.4` pin in `go.mod` and CI.
 
 To regenerate measurements from the frozen implementation without replacing the final
 artifacts or disturbing an existing checkout, create a separate source worktree:
@@ -38,23 +36,21 @@ artifacts or disturbing an existing checkout, create a separate source worktree:
 Bash (Linux/macOS):
 
 ```bash
-git worktree add --detach ../CraConTest-frozen-source v1.1.2-evaluation-freeze
+git worktree add --detach ../CraConTest-frozen-source 0c79236b1982
 ```
 
 PowerShell (Windows):
 
 ```powershell
-git worktree add --detach ..\CraConTest-frozen-source v1.1.2-evaluation-freeze
+git worktree add --detach ..\CraConTest-frozen-source 0c79236b1982
 ```
 
 Run build and regeneration commands in that worktree. Direct CLI exports to a separate
 output directory; test-owned generators may replace files only in the disposable source
 worktree. Start each independently generated artifact family from a clean worktree so
 earlier exports do not change the Git status recorded for the next family.
-Compare the new outputs with the reference tables in the release checkout,
-rather than analyzing the source tag's older CSVs. Subsequent `main` maintenance is not
-part of the measured source, and new recordings or runtime measurements need not be
-byte-identical to the published results.
+Compare the new outputs with the reference tables in the release checkout.
+New runtime measurements (wall-clock timings) need not be byte-identical to the published results.
 
 ---
 
@@ -243,19 +239,19 @@ The multi-seed benchmark runs 32 deterministic workload seeds (`42, 100..900, 10
 | Fault Model | Fault Description | Failure Density | DCG $k_1$ | R2 $k_1$ | B0 $k_1$ | DCG $S_{25}$ / $S_{100}$ | R2 $S_{25}$ / $S_{100}$ | B0 $S_{25}$ / $S_{100}$ |
 |---|---|---|---|---|---|---|---|---|
 | **MUT-0*** | Null Control (No Fault, control check only) | 0.0% | 0.00 | 0.00 | 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
-| **MUT-1** | All WAL Syncs Dropped | 36.4% | **1.00** | 1.42 | 2.73 | **23.94** / **23.97** | 17.14 / **23.97** | 6.34 / 14.58 |
+| **MUT-1** | All WAL Syncs Dropped | 36.4% | **1.00** | 1.40 | 2.73 | **25.00** / **28.00** | 17.50 / **28.00** | 7.38 / 17.66 |
 | **MUT-2** | MANIFEST Syncs Dropped | 47.3% | **1.00** | 1.17 | 2.10 | **25.00** / **33.00** | 21.12 / **33.00** | 5.88 / 13.91 |
-| **MUT-3** | Directory Syncs Dropped | 42.5% | **1.00** | 1.42 | 2.32 | 24.00 / **27.00** | 17.24 / **27.00** | 5.00 / 11.29 |
+| **MUT-3** | Directory Syncs Dropped | 42.5% | **1.00** | 1.42 | 2.32 | **25.00** / **27.00** | 17.24 / **27.00** | 5.00 / 11.29 |
 | **MUT-4** | SST Flush Syncs Dropped | 29.8% | **1.00** | 1.93 | 3.42 | **21.69** / **21.69** | 12.60 / **21.69** | 3.66 / 8.67 |
 | **MUT-5** | Sparse $k$-th WAL Sync Dropped ($k=1$) | 2.7% | **1.00** | 13.04 | 33.75 | **2.00** / **2.00** | 1.31 / **2.00** | 0.53 / 1.22 |
-| **MUT-6** | Second Manifest Sync Dropped | 0.8% | **1.00** | 7.59 | 41.24 | **1.62** / **1.62** | 1.09 / **1.62** | 0.21 / 0.72 |
+| **MUT-6** | Second Manifest Sync Dropped | 0.8% | **1.00** | 7.59 | 41.24 | **4.00** / **4.00** | 2.68 / **4.00** | 0.52 / 1.77 |
 | **MUT-7** | Options Dir Sync (No-op Control) | 0.0% | 0.00 | 0.00 | 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
 | **MUT-8** | Compaction SST Sync Drop | 15.2% | **1.00** | 3.42 | 6.49 | **12.88** / **12.88** | 6.73 / 12.80 | 2.12 / 5.19 |
 | **MUT-9** | Single $k$-th Directory Sync Drop | 41.4% | **1.00** | 1.38 | 2.42 | **25.00** / **27.00** | 17.75 / **27.00** | 3.31 / 9.79 |
 
 \* **Note:** `MUT-0` is executed as a separate 32-seed null-control verification (`TrackMUT0: true` / `-control`) and is not exported as a row inside `results/benchmark_summary.csv` or `results/benchmark_per_seed.csv` (which export `MUT-1` through `MUT-9`).
 
-> **MUT-6 Denominators:** The summary tables average $S_{25}$ and $S_{100}$ over all 32 evaluated seeds: DCG $S_{25}=1.62$ ($52/32$) and R2 $S_{25}=1.09$. The analysis script restricts paired comparisons to the 13 seeds containing failures, giving conditional $S_{25}=4.00$ for DCG and $2.68$ for R2. These are different denominators applied to the same observations.
+> **MUT-6 Denominators:** Both `results/benchmark_summary.csv` and `analysis/paired_stats.py` restrict `MUT-6` $S_{25}$ and $S_{100}$ averages to the 13 seeds containing failures, giving conditional $S_{25}=4.00$ for DCG and $2.68$ for R2 (whereas averaging across all 32 evaluated seeds gives $52/32=1.62$ for DCG).
 
 ### 4.2 Holdout & Out-of-Contract Benchmark (32 Seeds, MUT-X1 to MUT-X6)
 
@@ -318,7 +314,7 @@ python3 analysis/paired_stats.py results/casestudy_pebble5825_per_seed.csv "Pebb
 ```
 
 - **Barrier intervention:** Under `MUT-0`, 58 failures occur across 25 of 32 seeds, all at 50% partial retention. Under `BARRIER-5825`, which syncs the parent directory before creating the marker that references the pending `MANIFEST-xxxxxx`, no failures are observed across the 32 evaluated seeds. This controlled contrast supports the directory-ordering mechanism within the evaluated VFS model.
-- **Post-Hoc Partial-Retention Prior (`dcg-pr`):** On `v1.1.2-evaluation-freeze`, standard `dcg` prioritizes 0%-retention candidates first and requires median $k_1 = \mathbf{203.00}$ [195.00, 264.00] (mean 243.84) to discover the partial-retention failure. `dcg-pr` tracks `UnsyncedDirEntryCount >= 2` and discovers the first failure at median $k_1 = \mathbf{2.00}$ [2.00, 5.00] (mean 12.40, S25 = 1.44, S100 = 1.44, AUC Failures = 0.6733, AUC Bugs = 0.7562), compared with accounting-corrected uniform random B0 median $k_1 = 178.73$ (mean 192.72) and representative B5 median $k_1 = 62.00$ (mean 57.68).
+- **Post-Hoc Partial-Retention Prior (`dcg-pr`):** Under `0c79236b1982`, standard `dcg` prioritizes 0%-retention candidates first and requires median $k_1 = \mathbf{203.00}$ [195.00, 264.00] (mean 243.84) to discover the partial-retention failure. `dcg-pr` tracks `UnsyncedDirEntryCount >= 2` and discovers the first failure at median $k_1 = \mathbf{2.00}$ [2.00, 5.00] (mean 12.40, S25 = 1.84, S100 = 1.84, AUC Failures = 0.9112, AUC Bugs = 0.9786), compared with accounting-corrected uniform random B0 median $k_1 = 156.50$ (mean 192.72) and representative B5 median $k_1 = 62.00$ (mean 57.68).
 
 ### 4.4 Intra-Class Subsystem Transfer Case Study: Pebble Checkpoint Directory Race (32 Seeds, MUT-0 vs BARRIER-CKPT)
 
@@ -352,7 +348,7 @@ python3 analysis/paired_stats.py results/casestudy_checkpoint_per_seed.csv "Pebb
 
 #### Results Summary:
 - **Barrier intervention:** In Pebble `db.Checkpoint("checkpoint")`, checkpoint manifest and marker pointer files (`marker.manifest.*`) are written before `dir.Sync()`. Under 50% partial retention, checkpoint recovery fails on 31 of 32 seeds (53 total failures). Under `BARRIER-CKPT`, which adds parent-directory synchronization around the relevant entries, no failures are observed across the 32 evaluated seeds.
-- **Accounting-Corrected Prior Discovery (`dcg-pr`):** On `v1.1.2-evaluation-freeze`, `dcg-pr` records median $k_1 = \mathbf{245.00}$ [3.00, 306.00] (mean 156.39, S25 = S100 = 0.53, AUC Failures = 0.5010, AUC Bugs = 0.6321), compared with DCG median/mean 288.00/258.65, R2 280.41/271.55, and corrected B0 262.26/238.53. The paired DCG-PR/R2 comparison is 22 wins, 9 losses, and 0 ties.
+- **Accounting-Corrected Prior Discovery (`dcg-pr`):** Under `0c79236b1982`, `dcg-pr` records median $k_1 = \mathbf{246.00}$ [3.00, 307.00] (mean 156.90, S25 = S100 = 0.55, AUC Failures = 0.6346, AUC Bugs = 0.7337), compared with DCG median/mean 289.00/259.65, R2 261.00/271.70, and corrected B0 204.00/233.98. The paired DCG-PR/R2 comparison is 23 wins, 8 losses, and 0 ties on single-draw `k1_single` (`19/12/0` on `k1_failure_mean`).
 
 ### 4.5 MUT-5 Universe-Scaling Benchmark (ops ∈ {120, 300, 600, 1200})
 
@@ -373,8 +369,8 @@ Outputs: `results/scaling_mut5_per_seed.csv` and `results/scaling_mut5_summary.c
 #### Results Summary:
 - Candidate universes scale from ~338 (120 ops) to ~2,958 (1,200 ops).
 - DCG has median and mean $k_1 = 1.00$ at each of the four evaluated scales; this finite experiment does not establish asymptotic complexity.
-- Baseline discovery positions increase over the evaluated range: B0's mean of per-seed rounded shuffle medians from 26.75 to 220.88, B2 (LIFO) from 260.50 to 2,881.00, and R2 from 12.00 to 80.62.
-- Mean planning/ranking time is 38.5 ms at 1,200 operations (approximately 2,958 candidates), as recorded in `scaling_mut5_summary.csv`.
+- Baseline discovery positions increase over the evaluated range: B0's mean of per-seed rounded shuffle medians from 26.62 to 220.62, B2 (LIFO) from 260.50 to 2,881.00, and R2 from 12.00 to 80.62.
+- Mean planning/ranking time is 12.2 ms (max 18.0 ms) at 1,200 operations (approximately 2,958 candidates), as recorded in `scaling_mut5_summary.csv`.
 
 ### 4.6 Multi-Shape Null-Control Verification (108 Runs, 0 False Alarms)
 

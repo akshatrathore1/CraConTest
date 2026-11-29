@@ -1,6 +1,15 @@
 strategy,first_failure,first_failure_p10,first_failure_p90,all_kinds,all_kinds_p10,all_kinds_p90,failure_kinds
 random,1,1,1,1,1,1,1
+fifo,243,243,243,243,243,243,1
+lifo,13,13,13,13,13,13,1
+stride,7,7,7,7,7,7,1
 combined,61,61,61,61,61,61,1
 representative,51,51,51,51,51,51,1
 sync-boundary,39,39,39,39,39,39,1
+rhg,1,1,1,1,1,1,1
+dcg-flag-only,1,1,1,1,1,1,1
+dcg-pr,1,1,1,1,1,1,1
+dcg,1,1,1,1,1,1,1
+r1,1,1,1,1,1,1,1
+r2,1,1,1,1,1,1,1
 random_x1000,3,1,7,3,1,7,1
