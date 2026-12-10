@@ -25,16 +25,22 @@ graph builder.
    `SyncData()`. Manifest files and directory handles use `Sync()` directly.
    The wrapper must record both to correctly capture all persistence boundaries.
 
-6. **Same-handle sync adjacency and cleaner gating.** In `internal/vfsrec/recorder.go`,
-   `appendSyncEventLocked` preserves the logical pairing of write operations and
-   sync barriers by scanning backward at most `syncReorderScanWindow = 8` events to
-   reposition `Sync`/`SyncData`/`SyncTo` immediately after its preceding `Write`/`WriteAt`
-   on the same handle, halting on any same-handle event (`e.Handle == event.Handle`),
-   any mutating event (`e.IsMutation() && e.Kind != trace.KindEngineEvent`), or
-   concurrency/client-operation boundaries (`KindLock`, `KindUnlock`, `KindOpBegin`,
-   `KindOpEnd`), preventing concurrent non-mutating background events (such as `Close` on
-   unrelated handles or `EngineEvent`) from splitting `Write` and
-   `Sync`/`SyncData` pairs. During ingest workloads, `inIngestSection` gates
+6. **Same-handle sync adjacency, delete-event placement, and cleaner gating.** In
+   `internal/vfsrec/recorder.go`, `appendSyncEventLocked` preserves the logical pairing
+   of write operations and sync barriers by scanning backward at most
+   `syncReorderScanWindow = 8` events to reposition `Sync`/`SyncData`/`SyncTo`
+   immediately after its preceding `Write`/`WriteAt` on the same handle, crossing only
+   `trace.KindEngineEvent` and `trace.KindClose` on unrelated handles
+   (`e.Handle != event.Handle`). Any other event—including `Open`, `OpenDir`, `Read`,
+   `Stat`, mutating operations, `Lock`/`Unlock`, `OpBegin`/`OpEnd`, or any event on
+   the same handle—halts the scan immediately, and the scan never crosses
+   `fs.pinnedLen` (keeping event IDs already returned by
+   `CurrentEventID`/`BeginEvent`/`EndEvent` stable). Similarly, in
+   `internal/vfsrec/listener.go`, `recordEngineEventLocked` scans backward at most
+   `syncReorderScanWindow = 8` events—crossing only `trace.KindEngineEvent` and
+   `trace.KindClose` and never crossing `fs.pinnedLen`—to place `ManifestDeleted`,
+   `TableDeleted`, and `WALDeleted` (when `len(inputs) > 0`) immediately after its
+   matching `KindRemove` on `inputs[0]`. During ingest workloads, `inIngestSection` gates
    non-manifest, non-staging, non-marker `Remove` calls to prevent asynchronous
    background cleaner deletions from interleaving with direct L0 table ingests.
 

@@ -12,7 +12,7 @@ three MUT-0 recordings of the main workload). This is why crash states are alway
 from a stored trace and never by re-running the engine. The committed run directories
 under `results/` are the Stage 1 reference inputs; Stage 2 publishes summary and per-seed tables instead of individual traces.
 
-**Measurement provenance.** The 14 stamped Stage 2 CSVs name generating source `0c79236b1982`, not the commit containing the exports. The earlier `28cfc62..90b1ffe` exports instead identify `v1.1.2-evaluation-freeze` (`f9202dfca579`). Use the CSVs from the release checkout for statistical analysis. The current in-sample report and its two CSVs were exported together on Windows amd64 with Go 1.27.4; report wording was subsequently clarified without changing the measurements. The other CSV schemas do not record the runtime. See the [artifact ledger](../results/README.md#provenance-and-cross-validation-contract).
+**Measurement provenance.** The 14 stamped Stage 2 CSVs name generating source `0c79236b1982` (`v1.1.3-evaluation-freeze`), not the commit containing the exports. The earlier `28cfc62..90b1ffe` exports instead identify `v1.1.2-evaluation-freeze` (`f9202dfca579`). Use the CSVs from the release checkout for statistical analysis. The current in-sample report and its two CSVs were exported together on Windows amd64 with Go 1.27.4; report wording was subsequently clarified without changing the measurements. The other CSV schemas do not record the runtime. See the [artifact ledger](../results/README.md#provenance-and-cross-validation-contract).
 
 The archived in-sample report at `90b1ffe` records Go 1.27.3. That runtime belongs to the earlier export, not the current in-sample run. Stage 1 retains the original traces and historical oracle outcomes present at `b636fef`; its discovery tables were evaluated offline from those outcomes. A fresh exploration with the Stage 2 oracle is not the reference experiment. Section 2 gives both reproduction paths.
 
@@ -22,13 +22,13 @@ artifacts or disturbing an existing checkout, create a separate source worktree:
 Bash (Linux/macOS):
 
 ```bash
-git worktree add --detach ../CraConTest-frozen-source 0c79236b1982
+git worktree add --detach ../CraConTest-frozen-source v1.1.3-evaluation-freeze # 0c79236b1982
 ```
 
 PowerShell (Windows):
 
 ```powershell
-git worktree add --detach ..\CraConTest-frozen-source 0c79236b1982
+git worktree add --detach ..\CraConTest-frozen-source v1.1.3-evaluation-freeze # 0c79236b1982
 ```
 
 Run build and regeneration commands in that worktree. Direct CLI exports to a separate
@@ -184,7 +184,7 @@ go -C "$d\source" run .\cmd\cracontest explore -run "$d\run"
 git worktree remove "$d\source"
 ```
 
-Compare candidate identities, classes and signatures, not wall-clock timings. The archived MUT-1 main run has 865 violations and 15 signatures. Applying `0c79236b1982` to the **same trace** also found 865 violations, but only 10 signatures; its all-signature discovery positions are not the historical ones. To repeat a fresh exploration, use a fresh input directory; current journals resume only when the context matches.
+Compare candidate identities, classes and signatures, not wall-clock timings. The archived MUT-1 main run has 865 violations and 15 signatures. Applying `v1.1.3-evaluation-freeze` (`0c79236b1982`) to the **same trace** also found 865 violations, but only 10 signatures; its all-signature discovery positions are not the historical ones. To repeat a fresh exploration, use a fresh input directory; current journals resume only when the context matches.
 
 Figures: `results/plot_main_mut*.svg`. Tables: `results/discovery_main_mut*.csv` and
 `results/main_mut*/positions.csv`.
@@ -335,7 +335,7 @@ python3 analysis/paired_stats.py results/casestudy_pebble5825_per_seed.csv "Pebb
 ```
 
 - **Barrier intervention:** Under `MUT-0`, 58 failures occur across 25 of 32 seeds, all at 50% partial retention. Under `BARRIER-5825`, which syncs the parent directory before creating the marker that references the pending `MANIFEST-xxxxxx`, no failures are observed across the 32 evaluated seeds. This controlled contrast supports the directory-ordering mechanism within the evaluated VFS model.
-- **Post-Hoc Partial-Retention Prior (`dcg-pr`):** Under `0c79236b1982`, standard `dcg` prioritizes 0%-retention candidates first and requires median $k_1 = \mathbf{203.00}$ [195.00, 264.00] (mean 243.84) to discover the partial-retention failure. `dcg-pr` tracks `UnsyncedDirEntryCount >= 2` and discovers the first failure at median $k_1 = \mathbf{2.00}$ [2.00, 5.00] (mean 12.40, S25 = 1.84, S100 = 1.84, AUC Failures = 0.9112, AUC Bugs = 0.9786), compared with accounting-corrected uniform random B0 median $k_1 = 156.50$ (mean 192.72) and representative B5 median $k_1 = 62.00$ (mean 57.68).
+- **Post-Hoc Partial-Retention Prior (`dcg-pr`):** Under `v1.1.3-evaluation-freeze` (`0c79236b1982`), standard `dcg` prioritizes 0%-retention candidates first and requires median $k_1 = \mathbf{203.00}$ [195.00, 264.00] (mean 243.84) to discover the partial-retention failure. `dcg-pr` tracks `UnsyncedDirEntryCount >= 2` and discovers the first failure at median $k_1 = \mathbf{2.00}$ [2.00, 5.00] (mean 12.40, S25 = 1.84, S100 = 1.84, AUC Failures = 0.9112, AUC Bugs = 0.9786), compared with accounting-corrected uniform random B0 median $k_1 = 156.50$ (mean 192.72) and representative B5 median $k_1 = 62.00$ (mean 57.68).
 
 ### 4.4 Checkpoint-enabled workload (32 seeds, MUT-0 vs BARRIER-CKPT)
 
@@ -369,7 +369,7 @@ python3 analysis/paired_stats.py results/casestudy_checkpoint_per_seed.csv "Pebb
 
 #### Results Summary:
 - **Barrier intervention:** The whole workload had 53 failures on 31 of 32 baseline seeds and none under `BARRIER-CKPT`. On 13 seeds, FIFO first fails before the first client operation; three have no other failure. Do not interpret these counts or discovery positions as checkpoint-only results.
-- **Accounting-Corrected Prior Discovery (`dcg-pr`):** Under `0c79236b1982`, `dcg-pr` records median $k_1 = \mathbf{246.00}$ [3.00, 307.00] (mean 156.90, S25 = S100 = 0.55, AUC Failures = 0.6346, AUC Bugs = 0.7337), compared with DCG median/mean 289.00/259.65, R2 261.00/271.70, and corrected B0 204.00/233.98. The paired DCG-PR/R2 comparison is 23 wins, 8 losses, and 0 ties on single-draw `k1_single` (`19/12/0` on `k1_failure_mean`).
+- **Accounting-Corrected Prior Discovery (`dcg-pr`):** Under `v1.1.3-evaluation-freeze` (`0c79236b1982`), `dcg-pr` records median $k_1 = \mathbf{246.00}$ [3.00, 307.00] (mean 156.90, S25 = S100 = 0.55, AUC Failures = 0.6346, AUC Bugs = 0.7337), compared with DCG median/mean 289.00/259.65, R2 261.00/271.70, and corrected B0 204.00/233.98. The paired DCG-PR/R2 comparison is 23 wins, 8 losses, and 0 ties on single-draw `k1_single` (`19/12/0` on `k1_failure_mean`).
 
 ### 4.5 MUT-5 Universe-Scaling Benchmark (ops ∈ {120, 300, 600, 1200})
 

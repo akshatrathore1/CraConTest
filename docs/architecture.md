@@ -48,11 +48,16 @@ exclusively in Phase 3 EXPLORE by replaying trace prefixes into a fresh `vfs.New
 - In `appendSyncEventLocked` (`internal/vfsrec/recorder.go:427-449`), the recorder scans
   backward over at most `syncReorderScanWindow = 8` trailing events to reposition
   `Sync`, `SyncData`, or `SyncTo` immediately adjacent to the preceding `Write`/`WriteAt`
-  on the same handle, halting on any same-handle event (`e.Handle == event.Handle`),
-  any mutating event (`e.IsMutation() && e.Kind != trace.KindEngineEvent`), or
-  concurrency/client-operation boundaries (`KindLock`, `KindUnlock`, `KindOpBegin`,
-  `KindOpEnd`), preventing concurrent non-mutating background events (such as `Close`
-  on unrelated handles or `EngineEvent`) from splitting write-sync pairs.
+  on the same handle, crossing only `trace.KindEngineEvent` and `trace.KindClose` on
+  unrelated handles (`e.Handle != event.Handle`). Any other event—including `Open`,
+  `OpenDir`, `Read`, `Stat`, mutating operations, `Lock`/`Unlock`, `OpBegin`/`OpEnd`,
+  or any event on the same handle—halts the scan immediately, and the scan never
+  crosses `fs.pinnedLen` (keeping event IDs already returned by `CurrentEventID`/`BeginEvent`/`EndEvent` stable).
+- In `recordEngineEventLocked` (`internal/vfsrec/listener.go:10-43`), `ManifestDeleted`,
+  `TableDeleted`, and `WALDeleted` engine events (when `len(inputs) > 0`) scan backward
+  over at most `syncReorderScanWindow = 8` trailing events—crossing only
+  `trace.KindEngineEvent` and `trace.KindClose` and never crossing `fs.pinnedLen`—to
+  place the deletion event immediately after its matching `KindRemove` on `inputs[0]`.
 - `Sync` client mutations (`set`, `delete`, `batch`, `range_delete`) wait on `walCond`
   (`WaitForWALWrite` in `internal/vfsrec/recorder.go:300-314`, with `NotifyDroppedWALWrite` for
   `MUT-X6` at `internal/vfsrec/recorder.go:250-257`) when `walSync.NeedWALWriteBarrier()` is true (fault-wrapped FS) so `LogWriter.flushLoop` emits the operation's `.log` `Write` before `OpEnd`.
@@ -83,7 +88,7 @@ exclusively in Phase 3 EXPLORE by replaying trace prefixes into a fresh `vfs.New
   - A 2 ms settling delay immediately after `WaitForWALWrite` (`internal/workload/workload.go:859`)
     on synchronous WAL mutations (`OpSet`, `OpDelete`, `OpBatch`, `OpRangeDelete`).
   Because Pebble's internal flush and cleaner loops do not expose a post-drain condition
-  variable, these delays are preserved intentionally for `v1.1.2-evaluation-freeze`
+  variable, these delays are preserved intentionally for `v1.1.3-evaluation-freeze`
   trace-timing parity. The fail-fast timers in `WaitForWALWrite` and `FlushBegin` set a
   mutex-protected `timedOut` boolean flag prior to `Broadcast()` (preventing any clock-skew
   lost wakeup); because `FlushBegin` runs inside Pebble's flush callback, its panic propagates

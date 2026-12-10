@@ -648,7 +648,7 @@ func drainBackgroundWork(db *pebble.DB) error {
 	if err := waitClean(); err != nil {
 		return err
 	}
-	// 2 ms settling delay is preserved for v1.1.2-evaluation-freeze trace-timing parity because Pebble's internal flush/cleaner loops do not expose a post-drain condition variable.
+	// 2 ms settling delay is preserved for v1.1.3-evaluation-freeze trace-timing parity because Pebble's internal flush/cleaner loops do not expose a post-drain condition variable.
 	time.Sleep(2 * time.Millisecond)
 	return nil
 }
@@ -855,7 +855,7 @@ func Run(db *pebble.DB, marker Marker, cfg Config) ([]history.Entry, error) {
 			switch op.Kind {
 			case OpSet, OpDelete, OpBatch, OpRangeDelete:
 				walSync.WaitForWALWrite(prevWAL + 1)
-				// 2 ms settling delay is preserved for v1.1.2-evaluation-freeze trace-timing parity because Pebble's internal flush/cleaner loops do not expose a post-drain condition variable.
+				// 2 ms settling delay is preserved for v1.1.3-evaluation-freeze trace-timing parity because Pebble's internal flush/cleaner loops do not expose a post-drain condition variable.
 				time.Sleep(2 * time.Millisecond)
 			}
 		}

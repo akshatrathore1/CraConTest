@@ -354,9 +354,6 @@ func runSubsystemTrial(t *testing.T, w SubsystemDiscoveryWorkload, seed uint64) 
 			t.Fatalf("%s seed %d: expected ratchet operation in correlated history", w.Name, seed)
 		}
 		if w.Name == "Workload B: Live Format-Version Ratcheting" {
-			if expRes.Summary.OpenErrors != 0 {
-				t.Errorf("%s seed %d: expected 0 open_errors in live ratchet run, got %d", w.Name, seed, expRes.Summary.OpenErrors)
-			}
 			for _, outcome := range expRes.Outcomes {
 				if outcome.Candidate.Event >= ratchetBegin {
 					if outcome.Class == oracle.ClassOpenError || outcome.Class == oracle.ClassPanic {

@@ -31,7 +31,7 @@ Stage 1 retains single-seed (`Seed=42`) traces, histories, candidate universes, 
 
 Stage 2 publishes summary and per-seed tables. The in-sample benchmark uses 32 workload seeds and 120 operations per seed; other suites have the designs listed below. The per-seed CSVs reproduce the paired analyses in `analysis/paired_stats.py`. They do not contain every shuffle draw or trace; rebuilding the pooled shuffle quantiles and their two-stage intervals requires running the frozen generator.
 
-Under `0c79236b1982` (updating `v1.1.2-evaluation-freeze`), the main benchmark records per-seed means over 100 shuffles for `R1`, `R2`, `DCG-FlagOnly`, and `B0`; B0 also records medians and percentiles. Only uniform B0 permutations have the theoretical expectation $E[K_1]=(N+1)/(m+1)$ for $m>0$. Finite shuffle means estimate their respective ranking distributions; the uniform expectation does not apply to guided or partitioned strategies. Descriptive means and paired single-ranking tests are separate estimands in `analysis/paired_stats.py`.
+Under `v1.1.3-evaluation-freeze` (`0c79236b1982`, updating `v1.1.2-evaluation-freeze`), the main benchmark records per-seed means over 100 shuffles for `R1`, `R2`, `DCG-FlagOnly`, and `B0`; B0 also records medians and percentiles. Only uniform B0 permutations have the theoretical expectation $E[K_1]=(N+1)/(m+1)$ for $m>0$. Finite shuffle means estimate their respective ranking distributions; the uniform expectation does not apply to guided or partitioned strategies. Descriptive means and paired single-ranking tests are separate estimands in `analysis/paired_stats.py`.
 
 1. **In-Sample Multi-Seed Benchmark (`results/benchmark_summary.csv`, `results/benchmark_per_seed.csv`):**
    - Scope: nine exported fault models (`MUT-1` through `MUT-9`, 288 seed/fault runs), plus a separate 32-seed `MUT-0` control. The control is not included in these two CSVs.
@@ -74,7 +74,7 @@ Under `0c79236b1982` (updating `v1.1.2-evaluation-freeze`), the main benchmark r
 
 7. **Pebble Subsystem Discovery Benchmark (`results/subsystem_discovery.csv`):**
    - Scope: Systematic empirical discovery across Pebble v2.1.7 subsystems performing multi-file and directory-marker mutations (Workload A: External SSTable Ingestion, Workload B: Live Format-Version Ratcheting, Workload C: Combined Lifecycle Stress) under unfaulted `MUT-0` across intermediate retention policies `[0, 50, 100]` and seeds `42, 100, 777` (5,424 candidate states evaluated).
-   - `subsystem_discovery.csv`: 9 data rows recording workload, seed, operations, maintenance parameters (`ingest_every`, `ratchet_at`, `checkpoint_at`, `max_manifest_file_size`), policies, universe size, violations, durably committed violations, prefix violations, structural violations, open errors, panics, hangs, and git commit hash.
+   - `subsystem_discovery.csv`: 9 data rows recording workload, seed, operations, maintenance parameters (`ingest_every`, `ratchet_at`, `checkpoint_at`, `max_manifest_file_size`), policies, universe size, violations, durably committed violations, prefix violations, structural violations, open errors, panics, hangs, `oracle_errors` (oracle verification errors as an integrity check: `0` across all 9 rows, enforced by `internal/exp/subsystem_discovery_test.go`; column added in `597afe6` and populated in `cdd8691`), and git commit hash.
     - Findings & Empirical Crash-Consistency Evaluation:
        - **0 lost durably-committed keys** across all 9 runs. No durably-committed data loss is observed in the evaluated workloads and crash states.
      - **0 engine recovery panics or hangs**.
@@ -122,11 +122,17 @@ python3 analysis/paired_stats.py results/casestudy_checkpoint_per_seed.csv "Pebb
 
 `results/` contains 37 CSV files in total (23 top-level summary, per-seed, discovery, and scaling CSVs plus 14 per-run `curves.csv` and `positions.csv` files across `main_mut0..4` and `smoke_mut0..1`). Each CSV's own schema/provenance is authoritative.
 
-- **14 accounting-corrected CSVs carrying `git_commit = 0c79236b1982`:** all Stage 2 benchmark, holdout, case-study, workload-diversity, null-control, and subsystem-discovery CSVs. B0 `*_mean` fields are true shuffle means under the `0c79236b1982` regeneration (updating `v1.1.2-evaluation-freeze`, `f9202dfca579`).
+- **14 accounting-corrected CSVs carrying `git_commit = 0c79236b1982` (`v1.1.3-evaluation-freeze`):** all Stage 2 benchmark, holdout, case-study, workload-diversity, null-control, and subsystem-discovery CSVs. B0 `*_mean` fields are true shuffle means under the `0c79236b1982` regeneration (updating `v1.1.2-evaluation-freeze`, `f9202dfca579`).
 
-- **Source vs. export:** `v1.1.2-evaluation-freeze` (`f9202dfca579`) generated the earlier `28cfc62..90b1ffe` export. The current 14 stamped files identify `0c79236b1982`. The in-sample summary, per-seed CSV and report were exported in a single clean run on Windows amd64, Go 1.27.4. Subsequent report edits describe the estimator and ablation; they do not change rankings or measurements. The other families retain their own exports; their CSVs do not record runtime or OS. Stage 1 uses the historical outcomes described above, not Stage 2 oracle signatures.
+- **Source vs. export:** `v1.1.2-evaluation-freeze` (`f9202dfca579`) generated the earlier `28cfc62..90b1ffe` export. The current 14 stamped files identify `0c79236b1982` (`v1.1.3-evaluation-freeze`). The in-sample summary, per-seed CSV and report were exported in a single clean run on Windows amd64, Go 1.27.4. Commit `f8169a70589e` subsequently refined report/generator wording (`internal/exp/benchmark.go`, `internal/exp/multiseed.go`) and unit tests without altering rankings or measurements, so `docs/benchmark-report.md` reflects the updated prose while its tables and CSVs match `0c79236b1982`. The other families retain their own exports; their CSVs do not record runtime or OS. Stage 1 uses the historical outcomes described above, not Stage 2 oracle signatures.
 
   The clean in-sample run reproduced the existing CSV bytes: SHA-256 `9c56f9153bb219105e52391c05f75ea8e1683fe4f80d122641593e135b4dfae1` for [the summary](benchmark_summary.csv) and `bebceace695d9c6ba9a2bfbedfc95f30464081995858135ba97468f4a7efe9e4` for [the per-seed table](benchmark_per_seed.csv). The [benchmark report](../docs/benchmark-report.md) records the revision and time of that run.
+
+- **Differences between `v1.1.2-evaluation-freeze` (`f9202dfca579`, exports `28cfc62..90b1ffe`) and `v1.1.3-evaluation-freeze` (`0c79236b1982`):**
+  - Normalized AUC switched from a fixed budget grid to per-candidate trapezoidal integration.
+  - The median $k_1$ column for randomized baselines uses the updated per-seed median definition (e.g., checkpoint `B0` median $262.26 \to 204.00$ while mean $238.53 \to 233.98$).
+  - Checkpoint-enabled universes increased by 3 candidates per seed.
+  - In-sample single-draw W/L/T tallies shifted from `113/0/124` to `112/0/125` (`DCG` vs. `R2`) and from `2/0/235` to `0/0/237` (`DCG` vs. `DCG-FlagOnly`, with `13/0/224` on per-seed shuffle means).
 
 - **9 top-level fixed-schema CSVs without a `git_commit` column** (in addition to the 14 per-run Stage 1 files):
   - **7 Stage 1 Single-Run Discovery Curve Tables:** `discovery_mut0.csv` and `discovery_mut1.csv` guarded byte-for-byte by `TestGateG4` (`internal/exp/gate_g4_test.go:20-95`); `discovery_main_mut0.csv` through `discovery_main_mut4.csv` guarded byte-for-byte by `TestMainRunArtifactsMatchStoredTables` (`internal/exp/main_artifacts_test.go:15-56`).

@@ -194,7 +194,7 @@ python analysis/paired_stats.py results/benchmark_per_seed.csv "Seeded Benchmark
 
 ## Experimental Findings
 
-The single-seed Stage 1 tables use historical oracle outcomes reproducible at `b636fef`. The multi-seed Stage 2 tables on Pebble v2.1.7 use source `0c79236b1982`. The [runbook](docs/reproduce.md) distinguishes replay from offline evaluation; the [technical report](docs/report.md) and [in-sample benchmark report](docs/benchmark-report.md) give the results.
+The single-seed Stage 1 tables use historical oracle outcomes reproducible at `b636fef`. The multi-seed Stage 2 tables on Pebble v2.1.7 use source `v1.1.3-evaluation-freeze` (`0c79236b1982`). The [runbook](docs/reproduce.md) distinguishes replay from offline evaluation; the [technical report](docs/report.md) and [in-sample benchmark report](docs/benchmark-report.md) give the results.
 
 ### 1. Oracle Soundness (MUT-0)
 
@@ -212,7 +212,7 @@ To evaluate ranking strategies across both dense and sparse failure distribution
 
 #### Table 1: Cost-to-First-Failure ($k_1$ Mean [95% CI])
 
-The authoritative accounting-corrected table is in [the technical report](docs/report.md#32-seed-benchmark-summary-tables) and is generated from [the summary CSV](results/benchmark_summary.csv). The active source freeze is `0c79236b1982` (updating the prior `v1.1.2-evaluation-freeze` baseline `f9202dfca579`).
+The authoritative accounting-corrected table is in [the technical report](docs/report.md#32-seed-benchmark-summary-tables) and is generated from [the summary CSV](results/benchmark_summary.csv). The active source freeze is `0c79236b1982` (`v1.1.3-evaluation-freeze`, updating the prior `v1.1.2-evaluation-freeze` baseline `f9202dfca579`).
 
 #### Table 2: Failing feature classes within 25 and 100 candidate tests
 
@@ -229,9 +229,9 @@ The [technical report](docs/report.md) and [benchmark report](docs/benchmark-rep
 
 ### 4. Parameterized & Stochastic Fault Generalization (MUT-X1..X5) and Out-of-Contract Control (MUT-X6)
 
-The parameterized $k$-index (`MUT-X1..X3`), stochastic probability-$p$ (`MUT-X4..X5`), and out-of-contract silent write-loss (`MUT-X6`) families were reevaluated without retuning at `0c79236b1982` (updating `v1.1.2-evaluation-freeze`, `f9202dfca579`). Across 12 analyzed in-contract settings, DCG records 246 wins, 1 loss, and 48 ties versus R2 (Holm-adjusted sign $p\le0.006$); the loss is on stochastic `MUT-X4_p04`. MUT-X6 remains a non-significant negative control (21/38/4, Holm $p=1.0$).
+The parameterized $k$-index (`MUT-X1..X3`), stochastic probability-$p$ (`MUT-X4..X5`), and out-of-contract silent write-loss (`MUT-X6`) families were reevaluated without retuning at `v1.1.3-evaluation-freeze` (`0c79236b1982`, updating `v1.1.2-evaluation-freeze`, `f9202dfca579`). Across 12 analyzed in-contract settings, DCG records 246 wins, 1 loss, and 48 ties versus R2 (Holm-adjusted sign $p\le0.006$); the loss is on stochastic `MUT-X4_p04`. MUT-X6 remains a non-significant negative control (21/38/4, Holm $p=1.0$).
 
-`v1.0-dcg-pr-freeze` (`67bbe7d`) records the original chronology after calibration on #5825. Commit `3c492bd` changed ranking and feature code before `v1.1.2-evaluation-freeze` (`f9202dfca579`). The `0c79236b1982` Stage 2 measurements reevaluate known settings:
+`v1.0-dcg-pr-freeze` (`67bbe7d`) records the original chronology after calibration on #5825. Commit `3c492bd` changed ranking and feature code before `v1.1.2-evaluation-freeze` (`f9202dfca579`). The `v1.1.3-evaluation-freeze` (`0c79236b1982`) Stage 2 measurements reevaluate known settings:
 1. **Evaluation 1 (checkpoint-enabled workload, §5.2):** Any failure in 32 seeds per arm (`MUT-0` vs. `BARRIER-CKPT`).
 2. **Evaluation 2 (Cross-Channel Ordering — Direct L0 `db.Ingest` Cross-Channel Commit-Order Hole, §5.3)**: Evaluated across 32 seeds (`MUT-0` vs. pre-ingest WAL synchronization `BARRIER-INGEST`).
 3. **Evaluation 3 (Multi-Distribution Workload Suite, §8)**: 5 workload presets evaluated across 16 seeds and 4 fault models.
