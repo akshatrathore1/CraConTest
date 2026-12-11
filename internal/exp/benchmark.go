@@ -1905,9 +1905,18 @@ func GenerateEmpiricalReportMarkdown(res *BenchmarkResult) string {
 			s := summ.StrategySummaries[c]
 			label := s.StrategyName
 			if c == "b0" {
+				var activeRuns []SingleRunResult
+				for _, r := range summ.Runs {
+					if r.TotalFailures > 0 {
+						activeRuns = append(activeRuns, r)
+					}
+				}
+				if len(activeRuns) == 0 {
+					activeRuns = summ.Runs
+				}
 				b0MedStr := fmt.Sprintf("%.1f [P10: %.1f, P90: %.1f]", s.K1FailureMedian,
-					median(extractB0Field(summ.Runs, func(r SingleRunResult) float64 { return r.B0.K1FailureP10 })),
-					median(extractB0Field(summ.Runs, func(r SingleRunResult) float64 { return r.B0.K1FailureP90 })))
+					median(extractB0Field(activeRuns, func(r SingleRunResult) float64 { return r.B0.K1FailureP10 })),
+					median(extractB0Field(activeRuns, func(r SingleRunResult) float64 { return r.B0.K1FailureP90 })))
 				sb.WriteString(fmt.Sprintf("| **B0 Random** | %s | %.2f | %.1f | %.2f | %.4f | %.4f |\n",
 					b0MedStr, s.K1FailureMean, s.BFullMedian, s.BFullMean, s.AUCNormFailuresMean, s.AUCNormBugsMean))
 			} else {
@@ -2001,9 +2010,9 @@ func describeEmpiricalFaultMechanism(fid string, walDropK, dirDropK int) string 
 	case faults.MUT5:
 		return fmt.Sprintf("Drops strictly the $k$-th WAL sync ($k=%d$)", walDropK)
 	case faults.MUT6:
-		return "Drops directory sync during manifest rotation"
+		return "Drops the 2nd MANIFEST file sync"
 	case faults.MUT7:
-		return "Fails writes targeting SST compaction outputs (control)"
+		return "Drops directory sync after CURRENT/OPTIONS/marker.manifest.* (fires, 0 observed failures)"
 	case faults.MUT8:
 		return "Suppresses sync calls on compaction output SSTs"
 	case faults.MUT9:

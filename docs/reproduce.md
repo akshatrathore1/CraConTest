@@ -266,7 +266,7 @@ The multi-seed benchmark runs 32 deterministic workload seeds (`42, 100..900, 10
 | **MUT-4** | SST Flush Syncs Dropped | 29.8% | **1.00** | 1.93 | 3.42 | **21.69** / **21.69** | 12.60 / **21.69** | 3.66 / 8.67 |
 | **MUT-5** | Sparse $k$-th WAL Sync Dropped ($k=1$) | 2.7% | **1.00** | 13.04 | 33.75 | **2.00** / **2.00** | 1.31 / **2.00** | 0.53 / 1.22 |
 | **MUT-6** | Second Manifest Sync Dropped | 0.8% | **1.00** | 7.59 | 41.24 | **4.00** / **4.00** | 2.68 / **4.00** | 0.52 / 1.77 |
-| **MUT-7** | Options Dir Sync (No-op Control) | 0.0% | 0.00 | 0.00 | 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+| **MUT-7** | Options Dir Sync (Fires, 0 Observed Failures) | 0.0% | 0.00 | 0.00 | 0.00 | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
 | **MUT-8** | Compaction SST Sync Drop | 15.2% | **1.00** | 3.42 | 6.49 | **12.88** / **12.88** | 6.73 / 12.80 | 2.12 / 5.19 |
 | **MUT-9** | Single $k$-th Directory Sync Drop | 41.4% | **1.00** | 1.38 | 2.42 | **25.00** / **27.00** | 17.75 / **27.00** | 3.31 / 9.79 |
 
@@ -418,7 +418,7 @@ go test -v -run TestSubsystemDiscovery ./internal/exp -update
 
 Outputs: `results/subsystem_discovery.csv` (9 data rows).
 
-> **CI Smoke Mode vs. `-update` Full Mode:** Default `go test -run TestSubsystemDiscovery ./internal/exp` validates the committed 9-row `results/subsystem_discovery.csv` schema/invariants (including `oracle_errors == 0`) and executes reduced-size smoke trials (45–55 operations, seed `42`); full 80-operation, 3-seed (`42, 100, 777`) regeneration runs only with `-update`. On Workload B (live format-version ratcheting), the test enforces zero open errors and zero panics on all post-ratchet candidates (`Event >= ratchetBegin`), while permitting transient pre-op-1 initialization open errors under 50% partial retention.
+> **CI Smoke Mode vs. `-update` Full Mode:** Default `go test -run TestSubsystemDiscovery ./internal/exp` validates the committed 9-row `results/subsystem_discovery.csv` schema/invariants (including `oracle_errors == 0`) and executes reduced-size smoke trials (45–55 operations, seed `42`); full 80-operation, 3-seed (`42, 100, 777`) regeneration runs only with `-update`. On Workload B (live format-version ratcheting), the test enforces zero open errors and zero panics on all post-ratchet candidates (`Event >= ratchetBegin`), while permitting transient pre-op-1 initialization open errors under 50% partial retention. Note that running `TestSubsystemDiscovery -update` at `v1.1.3-evaluation-freeze` (`0c79236b1982`) writes the byte-identical 9-row CSV and exits with status 1 due to the pre-`e767dfa` whole-run `OpenErrors != 0` assertion on Workload B (seeds 100 and 777), whereas running `-update` on `main` (which includes `e767dfa`'s post-ratchet check) passes with exit code 0 and reproduces every non-stamp cell. Note also that regenerating from a modified tree stamps `<hash>-dirty`, and that Stage 1 `main_mut1` yields 15 distinct violation signatures at `b636fef` vs. 10 at `HEAD` (identical classes, rules, and first-failure positions across all 14 strategies; coarser signature grouping at `HEAD`).
 
 To regenerate `results/subsystem_discovery.csv`, run `TestSubsystemDiscovery ... -update` above—it is the canonical generator (CLI `benchmark` defaults to `KeyCount = 16, ValueBytes = 64, SyncEvery = 8` and does not expose `-spec`, whereas `TestSubsystemDiscovery` runs with `KeyCount = 64, ValueBytes = 128, SyncEvery = 10`; `benchmark` also exposes `-key-count`, `-value-bytes`, `-sync-every`, `-flush-every`, and `-compact-at`). For exploratory standalone CLI runs with the same maintenance flags (omitting `-report` prints Markdown to stdout only when `-csv` and `-per-seed-csv` are also omitted):
 
@@ -441,13 +441,13 @@ go run ./cmd/cracontest benchmark -faults MUT-0 -seeds 42,100,777 -ops 80 -inges
 ```
 
 #### Results Summary:
-- **0 `durably_committed` violations** across all 9 runs (5,424 candidate states).
+- **0 `durably_committed` rule diagnoses** across all 9 runs (5,424 evaluated states, excluding the 21 `open_error` states from key-value checks).
 - **0 engine recovery panics or hangs**.
-- **Workload A (External SSTable Ingestion):** 0 lost committed keys. 40 prefix violations across seeds 42 (15) and 777 (25) reveal a cross-channel commit-order hole on direct L0 ingest: when `db.Ingest` takes the non-overlapping direct L0 shortcut (`asFlushable = false`), Pebble allocates sequence number $s_2 > s_1$ (`ingest.go:1703`) and syncs `MANIFEST` (`version_set.go:649`) without syncing the active `.log` WAL containing preceding `NoSync` writes at sequence number $s_1 < s_2$. Upon a 0%-retention crash, $s_2$ survives via `MANIFEST` while $s_1$ is lost from the unsynced `WAL`, creating a cross-channel sequence hole (whereas overlapping flushable ingest syncs the shared WAL at `commit.go:289` and preserves strict prefix order).
+- **Workload A (External SSTable Ingestion):** 0 `durably_committed` rule diagnoses. 40 prefix violations across seeds 42 (15) and 777 (25) reveal a cross-channel commit-order hole on direct (non-flushable) ingest: when `db.Ingest` takes the non-overlapping shortcut (`asFlushable = false`), Pebble allocates sequence number $s_2 > s_1$ (`ingest.go:1703`) and syncs `MANIFEST` (`version_set.go:649`) without syncing the active `.log` WAL containing preceding `NoSync` writes at sequence number $s_1 < s_2$. Upon a 0%-retention crash, $s_2$ survives via `MANIFEST` while $s_1$ is lost from the unsynced `WAL`, creating a cross-channel sequence hole (whereas overlapping flushable ingest syncs the shared WAL at `commit.go:289` and preserves strict prefix order).
 - **Workload B (Live Format-Version Ratcheting):** 0 violations, 0 panics, and 3 open errors under 50% retention at initial database creation cutoffs (0 on seed 42, 2 on seed 100, 1 on seed 777).
-- **Workload C (Combined Lifecycle Stress):** 0 lost committed keys, 0 panics. 15 open errors occur exclusively under 50% partial retention during manifest rotation and checkpointing prior to directory sync (5 on seed 42, 7 on seed 100, 3 on seed 777).
+- **Workload C (Combined Lifecycle Stress):** 0 `durably_committed` rule diagnoses, 0 panics. 15 open errors occur exclusively under 50% partial retention: 3 during initial database creation of `MANIFEST-000001` before client op 1 (2 on seed 100, 1 on seed 777) and 12 during mid-workload manifest rotation and checkpointing (5 on seed 42, 5 on seed 100, 2 on seed 777) prior to directory sync.
 
-### 4.8 Direct L0 `db.Ingest` 32-Seed Benchmark (`MUT-0` vs. `BARRIER-INGEST`)
+### 4.8 Direct (non-flushable) `db.Ingest` 32-Seed Benchmark (`MUT-0` vs. `BARRIER-INGEST`)
 
 Evaluates cross-channel commit-order behavior between unsynced `NoSync` WAL writes and synced `MANIFEST` ingests across 32 seeds (`seed = 1..32`, 25 ops) under endpoint `[0, 100]` retention:
 
@@ -490,7 +490,7 @@ Outputs: `results/workload_diversity_summary.csv` and `results/workload_diversit
 | G3 graph labels | `go test -v -run 'TestGateG3$' ./internal/graph` | ≈2,510 events, ≈1,073 cutoffs, ≈173 distinct state keys, Semantic=1 on 96% of cutoffs, build time ≈12 ms | 0.05 s |
 | G4 discovery curves | `go test -v -run TestGateG4 ./internal/exp` and `go test -v -run TestMainRunArtifacts ./internal/exp` | curves recomputed from the stored smoke and main tables match the committed `results/discovery_*.csv`; nothing re-executed | 0.5 s |
 | Real-disk recovery | `go test -v -run TestRealDisk ./internal/recovery` | 200 synced keys survive a clean close and an abrupt child-process exit on `vfs.Default` | 1.6 s |
-| Subsystem discovery | `go test -v -run TestSubsystemDiscovery ./internal/exp` | 9 rows validated in `results/subsystem_discovery.csv`; 0 durably committed violations, 0 panics | <0.01 s |
+| Subsystem discovery | `go test -v -run TestSubsystemDiscovery ./internal/exp` | 9 rows validated in `results/subsystem_discovery.csv`; 0 durably committed violations, 0 panics | ~2–3 s (`<0.01 s` with `-short`) |
 
 G1, G2 and G3 record a fresh trace, so their counts vary by a few events between runs
 (see Determinism above).
@@ -501,7 +501,7 @@ G1, G2 and G3 record a fresh trace, so their counts vary by a few events between
 # Linux / macOS
 go vet ./...
 go test -count=1 ./...
-go test -race -count=1 ./...      # Linux or WSL2
+go test -race -count=1 -p 1 ./...      # Linux or WSL2 (serializing packages avoids intermittent concurrent-load Pebble goroutine scheduling flakes in internal/workload trace-determinism tests under -race)
 ```
 
 ```powershell
@@ -509,4 +509,4 @@ go test -race -count=1 ./...      # Linux or WSL2
 $env:CGO_ENABLED="0"; go vet ./...; go test -count=1 ./...
 ```
 
-All 13 packages pass. `go test` takes about 12 s and `go test -race` about 50 s on Linux.
+All 13 packages pass. `go test` takes about 12 s and `go test -race -count=1 -p 1 ./...` about 50 s on Linux.

@@ -307,7 +307,7 @@ func computeRiskHorizon(resources map[uint64]*resource, pending []pendingEntry, 
 
 // Durability Contract Violation bitmask flags.
 const (
-	MaskAckSyncMissing uint8 = 1 << 0 // 1: Unpersisted acknowledged synchronous writes
+	MaskAckSyncMissing uint8 = 1 << 0 // 1: Unpersisted acknowledged synchronous or NoSync writes
 	MaskDanglingTable  uint8 = 1 << 1 // 2: Manifest VersionEdit referencing unsynced SSTables
 	MaskUnsyncedRename uint8 = 1 << 2 // 4: Namespace Rename lacking parent directory sync
 )
@@ -334,8 +334,8 @@ func DefaultDCGWeights() DCGWeights {
 
 // ContractFeatures captures durability-contract and dangling-dependency violations at a cutoff.
 type ContractFeatures struct {
-	// Indicator 1: AckSyncMissing ("ack <- sync" missing edge)
-	AckSyncMissing    bool   `json:"ack_sync_missing"`    // true if any acknowledged sync write has unpersisted WAL bytes
+	// Indicator 1: AckSyncMissing ("ack <- sync" missing edge, including NoSync mutations)
+	AckSyncMissing    bool   `json:"ack_sync_missing"`    // true if any acknowledged sync or NoSync write has unpersisted WAL bytes
 	UnpersistedAckOps uint64 `json:"unpersisted_ack_ops"` // count of acknowledged mutating ops whose WAL bytes remain unpersisted
 	DanglingWALBytes  uint64 `json:"dangling_wal_bytes"`  // byte volume of unpersisted WAL bytes belonging to acknowledged ops
 
@@ -1485,7 +1485,7 @@ func ContractScore(events []trace.Event, cut uint64) float64 {
 	return ExtractContractFeatures(events, cut).ContractScore
 }
 
-// AckSyncMissing reports whether acknowledged synchronous writes have unpersisted WAL bytes,
+// AckSyncMissing reports whether acknowledged synchronous or NoSync writes have unpersisted WAL bytes,
 // and returns the count of unpersisted acknowledged operations and dangling WAL byte volume.
 func AckSyncMissing(events []trace.Event, cut uint64) (bool, uint64, uint64) {
 	cf := ExtractContractFeatures(events, cut)

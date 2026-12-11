@@ -55,7 +55,7 @@ Observed comparison:
 1. **DCG (Durability-Contract Guided):** Trace-derived durability-contract analysis that prioritizes concrete durability contract violations (dangling table references, uncommitted directory renames, dropped WAL sync records) before exploring uncontracted state representatives.
 2. **DCG-PR (Partial-Retention Prior):** Variant of DCG that promotes partial-retention cutoffs with coexisting unsynced directory entries (coinciding with `DCG` under endpoint 0%/100% benchmark policies).
 3. **DCG-FlagOnly (Ordering Ablation):** Uses the same scored representative selection as DCG, then shuffles representatives within flagged and unflagged tiers. This comparison does not isolate the binary flags alone.
-4. **RHG (Reachability-Hazard Guided / B7):** Scores cutoffs by reachable uncommitted mutations and hazard surfaces.
+4. **Risk-Horizon Guided (RHG / B7):** Scores cutoffs by reachable uncommitted mutations and hazard surfaces.
 5. **R2 (State-Representative Random):** Partitions 0% retention candidates into equivalence classes by canonical `StateKey`, selects boundary-adjacent representatives within each `StateKey` class before shuffling classes, and tests redundant cutoffs afterward.
 6. **R1 (0%-Retention-First Random):** Partitions universe into 0% unsynced data retention and 100% retention; evaluates 0% retention first in random order.
 7. **B1/B2/B3/B4/B5/B6 (Deterministic Baselines):** FIFO (`b1`), LIFO (`b2`), Stride (`b3`), Combined (`b4`), Representative (`b5`), and Sync-Boundary (`b6`).

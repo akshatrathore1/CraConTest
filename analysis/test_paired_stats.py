@@ -621,5 +621,34 @@ class TestAnalyseAndReportIntegration(unittest.TestCase):
             self.assertNotIn("Traceback", bad_proc.stderr)
 
 
+class TestWilcoxonExactDP(unittest.TestCase):
+    def test_exact_dp_matches_bruteforce_on_tied_inputs(self):
+        from scipy import stats
+
+        # Tied differences with mixed signs
+        x = [1, 2, 3, 4, 5, 6, 7, 8]
+        y = [3, 4, 4, 6, 4, 8, 9, 11]
+        d = [xi - yi for xi, yi in zip(x, y)]
+        ranks = stats.rankdata([abs(v) for v in d], method='average')
+        w_obs = sum(r for r, v in zip(ranks, d) if v > 0)
+        n = len(d)
+        count = 0
+        for mask in range(1 << n):
+            w_plus = sum(ranks[i] for i in range(n) if (mask >> i) & 1)
+            if w_plus <= w_obs + 1e-12:
+                count += 1
+        expected_p = count / (1 << n)
+        got_p = wilcoxon_p_less(x, y)
+        self.assertAlmostEqual(got_p, expected_p, places=12)
+
+    def test_exact_dp_all_win_tied_vectors_no_floor(self):
+        for n in (22, 32):
+            x = [1] * n
+            y = [3 if i % 2 == 0 else 5 for i in range(n)]
+            got_p = wilcoxon_p_less(x, y)
+            self.assertAlmostEqual(got_p, 2.0 ** (-n), places=15)
+            self.assertLess(got_p, 5.0e-5)
+
+
 if __name__ == "__main__":
     unittest.main()

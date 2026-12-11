@@ -17,7 +17,7 @@ func DeterministicPartialCloneForTesting(
 ) (vfs.FS, error) {
 	return deterministicPartialCloneWithLinks(base0, full100, percent, rng, func(p string) []byte {
 		return fileSyncedBytes[p]
-	}, nil, nil)
+	}, nil, nil, nil, nil)
 }
 
 // MemFSForTesting returns the underlying *vfs.MemFS for testing.

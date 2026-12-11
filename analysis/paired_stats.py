@@ -568,6 +568,17 @@ def wilcoxon_p_less(x, y, univs=None, default_impute=DEFAULT_IMPUTATION_UNIVERSE
     try:
         if not has_ties and len(d) <= 50:
             return float(stats.wilcoxon(d, alternative='less', method='exact').pvalue)
+        if has_ties and len(d) <= 32:
+            ranks = stats.rankdata([abs(v) for v in d], method='average')
+            r2 = [int(round(2 * float(r))) for r in ranks]
+            w_obs2 = sum(r2[i] for i in range(len(d)) if d[i] > 0)
+            dp = [0] * (w_obs2 + 1)
+            dp[0] = 1
+            for w in r2:
+                if w <= w_obs2:
+                    for s in range(w_obs2, w - 1, -1):
+                        dp[s] += dp[s - w]
+            return float(min(1.0, sum(dp) / (1 << len(d))))
         return float(stats.wilcoxon(
             d,
             alternative='less',
@@ -1221,6 +1232,7 @@ def report(
             continue
         label = baseline_labels.get(base_name, base_name)
         print(f'  settings where {target_name} is WORSE than {label} on average k1:', [r.setting for r in rows if is_worse(r, base_name)] or 'none')
+    print('  note: dens% is conditional on failing seeds (summary CSVs report aggregate density across all seeds).')
     return rows
 
 

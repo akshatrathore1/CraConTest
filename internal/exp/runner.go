@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -700,22 +701,48 @@ func inspectCheckpointRecovery(clonedFS vfs.FS, timeout time.Duration, cutCatego
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	ckptEntries, ckptErr := clonedFS.List("checkpoint")
-	if ckptErr != nil || len(ckptEntries) == 0 {
-		return 0, 0
-	}
-	hasPointer := false
-	for _, e := range ckptEntries {
-		if strings.Contains(e, "marker.manifest") || e == "CURRENT" {
-			hasPointer = true
-			break
+	var ckptDir string
+	if ckptEntries, ckptErr := clonedFS.List("checkpoint"); ckptErr == nil && len(ckptEntries) > 0 {
+		for _, e := range ckptEntries {
+			if strings.Contains(e, "marker.manifest") || e == "CURRENT" {
+				ckptDir = "checkpoint"
+				break
+			}
 		}
 	}
-	if !hasPointer {
+	if ckptDir == "" {
+		rootEntries, rootErr := clonedFS.List("")
+		if rootErr != nil {
+			return 0, 0
+		}
+		var ckptDirs []string
+		for _, entry := range rootEntries {
+			if strings.HasPrefix(entry, "checkpoint_") {
+				ckptDirs = append(ckptDirs, entry)
+			}
+		}
+		sort.Strings(ckptDirs)
+		for _, dir := range ckptDirs {
+			ckptEntries, ckptErr := clonedFS.List(dir)
+			if ckptErr != nil || len(ckptEntries) == 0 {
+				continue
+			}
+			for _, e := range ckptEntries {
+				if strings.Contains(e, "marker.manifest") || e == "CURRENT" {
+					ckptDir = dir
+					break
+				}
+			}
+			if ckptDir != "" {
+				break
+			}
+		}
+	}
+	if ckptDir == "" {
 		return 0, 0
 	}
 	startOpen := time.Now()
-	ckptRes := recovery.SafeOpen(clonedFS, "checkpoint", timeout)
+	ckptRes := recovery.SafeOpen(clonedFS, ckptDir, timeout)
 	openDur = time.Since(startOpen)
 
 	dbOpen := ckptRes.DB != nil

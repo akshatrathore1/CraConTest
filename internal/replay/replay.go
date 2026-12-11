@@ -30,6 +30,9 @@ type State struct {
 	handleCursors map[uint64]int64
 	filePaths     map[string]*fileSnapshot
 	dirPaths      map[string]*dirSnapshot
+	nextInodeID   uint64
+	baseInodes    map[string]uint64
+	fullInodes    map[string]uint64
 }
 
 type fileSnapshot struct {
@@ -73,6 +76,9 @@ func Build(events []trace.Event, cut uint64) (*State, error) {
 		handleCursors: make(map[uint64]int64),
 		filePaths:     make(map[string]*fileSnapshot),
 		dirPaths:      make(map[string]*dirSnapshot),
+		nextInodeID:   1,
+		baseInodes:    make(map[string]uint64),
+		fullInodes:    make(map[string]uint64),
 	}
 
 	if cut > 0 {
@@ -134,7 +140,7 @@ func (s *State) Clone(percent int, seed uint64) (vfs.FS, error) {
 
 	rng := rand.New(rand.NewPCG(0, seed))
 	base0 := s.memFS.CrashClone(vfs.CrashCloneCfg{UnsyncedDataPercent: 0})
-	return deterministicPartialCloneWithLinks(base0, s.memFS, percent, rng, s.syncedBytesForPath, s.linkGroups(), s.syncedDirEntries())
+	return deterministicPartialCloneWithLinks(base0, s.memFS, percent, rng, s.syncedBytesForPath, s.linkGroups(), s.syncedDirEntries(), s.baseInodes, s.fullInodes)
 }
 
 // deterministicPartialCloneWithLinks constructs a 100% deterministic, seed-reproducible
@@ -147,6 +153,7 @@ func deterministicPartialCloneWithLinks(
 	syncedLookup func(string) []byte,
 	linkGroup map[string]string,
 	syncedDirs map[string]map[string]bool,
+	baseInodes, fullInodes map[string]uint64,
 ) (vfs.FS, error) {
 	detFS := vfs.NewCrashableMem()
 	dirsToSync := []string{""}
@@ -238,13 +245,29 @@ func deterministicPartialCloneWithLinks(
 				}
 			}
 
-			var isDir, useBase, useFull bool
+			var isDir, useBase, useFull, atomicNewInode bool
 			switch {
 			case fiBase != nil && fiFull != nil:
 				if fiBase.IsDir() == fiFull.IsDir() {
-					isDir = fiFull.IsDir()
-					useBase = true
-					useFull = true
+					if !fiBase.IsDir() && baseInodes != nil && fullInodes != nil &&
+						baseInodes[childPath] != 0 && fullInodes[childPath] != 0 &&
+						baseInodes[childPath] != fullInodes[childPath] {
+						// Distinct regular-file inodes at the same path (e.g., unsynced Rename
+						// replacing an existing synced file): choose atomically, never block-blend.
+						isDir = false
+						if rng.IntN(100) < percent {
+							useBase = false
+							useFull = true
+							atomicNewInode = true
+						} else {
+							useBase = true
+							useFull = false
+						}
+					} else {
+						isDir = fiFull.IsDir()
+						useBase = true
+						useFull = true
+					}
 				} else if rng.IntN(100) < percent {
 					isDir = fiFull.IsDir()
 					useBase = false
@@ -307,10 +330,9 @@ func deterministicPartialCloneWithLinks(
 				}
 
 				out := bytes.Clone(syncedBytes)
-				// If the current file is shorter than the synced snapshot (e.g. rewrite
-				// to a shorter length), truncation and rewritten blocks retain atomically
-				// with probability percent%; otherwise keep the synced snapshot intact.
-				if useFull && len(currBytes) < len(syncedBytes) {
+				if atomicNewInode {
+					out = bytes.Clone(currBytes)
+				} else if useFull && len(currBytes) < len(syncedBytes) {
 					if rng.IntN(100) < percent {
 						out = bytes.Clone(currBytes)
 					}
@@ -539,6 +561,7 @@ func (s *State) applyEvent(event trace.Event) error {
 		if err == nil {
 			delete(s.filePaths, event.File)
 			delete(s.dirPaths, event.File)
+			delete(s.fullInodes, event.File)
 		}
 		return nil
 
@@ -573,6 +596,9 @@ func (s *State) applyEvent(event trace.Event) error {
 		}
 		if err == nil {
 			s.filePaths[event.File2] = s.filePaths[event.File]
+			if id, ok := s.fullInodes[event.File]; ok {
+				s.fullInodes[event.File2] = id
+			}
 		}
 		return nil
 
@@ -585,6 +611,8 @@ func (s *State) applyEvent(event trace.Event) error {
 		if err == nil {
 			s.locks[event.Handle] = closer
 			s.filePaths[event.File] = &fileSnapshot{dirty: true}
+			s.nextInodeID++
+			s.fullInodes[event.File] = s.nextInodeID
 			delete(s.dirPaths, event.File)
 		}
 		return nil
@@ -776,6 +804,8 @@ func (s *State) trackFile(handle uint64, name string, replace bool) {
 	if replace || snapshot == nil {
 		snapshot = &fileSnapshot{dirty: true}
 		s.filePaths[name] = snapshot
+		s.nextInodeID++
+		s.fullInodes[name] = s.nextInodeID
 	}
 	if replace {
 		deletePathPrefix(s.dirPaths, name)
@@ -811,6 +841,7 @@ func renameMapEntries[T any](m map[string]T, source, destination string) {
 func (s *State) renamePaths(source, destination string) {
 	renameMapEntries(s.filePaths, source, destination)
 	renameMapEntries(s.dirPaths, source, destination)
+	renameMapEntries(s.fullInodes, source, destination)
 }
 
 func (s *State) pruneMissingPaths(prefix string) {
@@ -818,6 +849,7 @@ func (s *State) pruneMissingPaths(prefix string) {
 		if prefix == "" || name == prefix || strings.HasPrefix(name, prefix+"/") {
 			if _, statErr := s.memFS.Stat(name); statErr != nil {
 				delete(s.filePaths, name)
+				delete(s.fullInodes, name)
 			}
 		}
 	}
@@ -900,6 +932,32 @@ func (s *State) snapshotSyncedDir(snap *dirSnapshot) error {
 	synced := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		synced[e] = true
+		childPath := e
+		if dirName != "" {
+			childPath = dirName + "/" + e
+		}
+		if id, ok := s.fullInodes[childPath]; ok {
+			s.baseInodes[childPath] = id
+		}
+	}
+	for p := range s.baseInodes {
+		var inDir bool
+		var base string
+		if dirName == "" {
+			if !strings.Contains(p, "/") {
+				inDir = true
+				base = p
+			}
+		} else if strings.HasPrefix(p, dirName+"/") {
+			rest := strings.TrimPrefix(p, dirName+"/")
+			if !strings.Contains(rest, "/") {
+				inDir = true
+				base = rest
+			}
+		}
+		if inDir && !synced[base] {
+			delete(s.baseInodes, p)
+		}
 	}
 	snap.syncedEntries = synced
 	return nil

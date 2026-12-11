@@ -2323,3 +2323,104 @@ func TestReplayIncrementalAppendSyncSnapshot(t *testing.T) {
 		t.Fatalf("incremental + overwrite synced snapshot mismatch: len=%d want %d", len(got), len(expected))
 	}
 }
+
+func TestClonePartialRetentionRenameNoCrossInodeTear(t *testing.T) {
+	rec := vfsrec.New(vfs.NewMem())
+	if err := rec.MkdirAll("db", 0755); err != nil {
+		t.Fatal(err)
+	}
+	rootDir, err := rec.OpenDir("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rootDir.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rootDir.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	aa := bytes.Repeat([]byte{'A'}, 8192)
+	bb := bytes.Repeat([]byte{'B'}, 8192)
+
+	writeAndSync := func(path string, data []byte) {
+		f, err := rec.Create(path, vfs.WriteCategoryUnspecified)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write(bytes.Clone(data)); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeAndSync("db/a.dat", aa)
+	writeAndSync("db/b.dat", bb)
+
+	dir, err := rec.OpenDir("db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unsynced Rename replacing synced db/a.dat with synced db/b.dat.
+	if err := rec.Rename("db/b.dat", "db/a.dat"); err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := replay.Replay(rec.Events())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+
+	readFile := func(fsys vfs.FS, path string) []byte {
+		f, err := fsys.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		b, err := io.ReadAll(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	clone0, err := state.Clone(0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(clone0, "db/a.dat"); !bytes.Equal(got, aa) {
+		t.Fatalf("0%% clone: got %q..., want AA", got[:8])
+	}
+
+	clone100, err := state.Clone(100, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(clone100, "db/a.dat"); !bytes.Equal(got, bb) {
+		t.Fatalf("100%% clone: got %q..., want BB", got[:8])
+	}
+
+	for seed := uint64(0); seed < 100; seed++ {
+		cl, err := state.Clone(50, seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := readFile(cl, "db/a.dat")
+		if !bytes.Equal(got, aa) && !bytes.Equal(got, bb) {
+			t.Fatalf("seed %d: cross-inode tear detected (neither AA nor BB; block0=%c block1=%c)", seed, got[0], got[4096])
+		}
+	}
+}

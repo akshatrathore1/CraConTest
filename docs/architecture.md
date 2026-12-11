@@ -66,9 +66,8 @@ exclusively in Phase 3 EXPLORE by replaying trace prefixes into a fresh `vfs.New
   call broadcasts upon `db.Ingest` return, while both `FlushBegin` (`internal/vfsrec/listener.go:115-135`, waiting on `fs.manifestCond.Wait()`)
   and staging `Remove` calls (`internal/vfsrec/recorder.go:778-790`) wait on
   `manifestCond` while `pendingManifestDeletions > 0` (armed on primary-DB `marker.manifest.*` removal
-  when `dbManifestCount > 2` at `internal/vfsrec/recorder.go:796-798` until `ManifestDeleted` at
-  `internal/vfsrec/listener.go:153-168`, with `dbManifestCount` decremented once on `db/MANIFEST-*`
-  removal at `internal/vfsrec/recorder.go:793-795`) so obsolete manifest cleanup from a prior manifest rotation completes
+  by calling `recountDBManifestsLocked()` and checking `countManifestsInDirLocked(dirOf(canon)) > 2` at `internal/vfsrec/recorder.go:793-798` until `ManifestDeleted` at
+  `internal/vfsrec/listener.go:153-168`) so obsolete manifest cleanup from a prior manifest rotation completes
   before the next flush begins or staging files are removed. Note that `FlushBegin` waiting on
   `manifestCond` even during `inIngestSection` is a deliberate post-freeze determinism fix
   (removing the earlier `!inIngestSection` bypass), and cannot deadlock because `FS.Remove`

@@ -14,7 +14,7 @@ graph builder.
    `vfs.File` is intercepted, even read-only methods,
    so the wrapper satisfies the interface and can log every mutation.
 
-3. **Trace order equals filesystem order.** Mutations, opens, closes, locks and annotations use one ordering lock covering each underlying call, its result, ID allocation and append, not the entire client operation (`recFile.Read` runs `f.inner.Read` unlocked and acquires the ordering lock afterward to record the event).
+3. **Trace order equals filesystem order.** Mutations, opens, closes, locks and annotations use one ordering lock covering each underlying call, its result, ID allocation and append, not the entire client operation (`recFile.Read` acquires `f.fs.mu.Lock()` before calling `f.inner.Read(p)` at `internal/vfsrec/file.go:63-68`).
 
 4. **Write data is copied before recording.** Pebble's `vfs.File.Write()` is
    allowed to modify the passed slice. The wrapper copies the buffer before

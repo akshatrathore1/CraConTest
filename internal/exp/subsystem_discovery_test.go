@@ -93,13 +93,7 @@ func validateSubsystemDiscoveryCSV(t *testing.T, csvPath string) {
 	oeIdx := colIdx("open_errors")
 	panicIdx := colIdx("panics")
 	hangIdx := colIdx("hangs")
-	oracleErrIdx := -1
-	for i, h := range header {
-		if h == "oracle_errors" {
-			oracleErrIdx = i
-			break
-		}
-	}
+	oracleErrIdx := colIdx("oracle_errors")
 
 	rows := 0
 	for {
@@ -132,10 +126,8 @@ func validateSubsystemDiscoveryCSV(t *testing.T, csvPath string) {
 				t.Fatalf("row %d: non-zero count %q=%s in %s (expected 0)", rows, header[idx], rec[idx], csvPath)
 			}
 		}
-		if oracleErrIdx >= 0 {
-			if v, err := strconv.Atoi(rec[oracleErrIdx]); err != nil || v != 0 {
-				t.Fatalf("row %d: non-zero oracle_errors=%s (expected 0)", rows, rec[oracleErrIdx])
-			}
+		if v, err := strconv.Atoi(rec[oracleErrIdx]); err != nil || v != 0 {
+			t.Fatalf("row %d: non-zero oracle_errors=%s (expected 0)", rows, rec[oracleErrIdx])
 		}
 	}
 
