@@ -70,7 +70,7 @@ Under `v1.1.3-evaluation-freeze` (`0c79236b1982`, updating `v1.1.2-evaluation-fr
 
 6. **Multi-Shape Null-Control Verification (`results/null_control_multishape.csv`):**
    - Scope: Extended empirical false-alarm verification across 12 distinct workload shapes (varying operations $\in [80, 300]$, key counts $\in [8, 64]$, value sizes $\in [32, 256]$ bytes, sync intervals $\in [4, 12]$, flush intervals $\in [25, 60]$, and compactions) and 9 seeds ($42, 100..800$) on `MUT-0` at 0%/100% retention policies (108 runs total).
-   - Findings: No violations, open errors, panics, or hangs are observed across the 108 evaluated runs (>50,000 crash candidates). Because workloads are fixed and candidates from one trace are dependent, these counts do not estimate a population false-alarm probability.
+   - Findings: No violations, open errors, panics, or hangs are observed across the 108 evaluated runs (57,050 crash candidates). Because workloads are fixed and candidates from one trace are dependent, these counts do not estimate a population false-alarm probability.
 
 7. **Pebble Subsystem Discovery Benchmark (`results/subsystem_discovery.csv`):**
    - Scope: Systematic empirical discovery across Pebble v2.1.7 subsystems performing multi-file and directory-marker mutations (Workload A: External SSTable Ingestion, Workload B: Live Format-Version Ratcheting, Workload C: Combined Lifecycle Stress) under unfaulted `MUT-0` across intermediate retention policies `[0, 50, 100]` and seeds `42, 100, 777` (5,424 candidate states evaluated).
@@ -119,7 +119,7 @@ python3 analysis/paired_stats.py results/casestudy_checkpoint_per_seed.csv "Pebb
 python3 analysis/paired_stats.py results/casestudy_ingest_per_seed.csv "Direct L0 Ingest (MUT-0)" MUT-0
 
 # Multi-Distribution Workload Diversity Suite (5 presets x 4 faults)
-python3 analysis/paired_stats.py results/workload_diversity_per_seed.csv "Workload Diversity (5 presets x 4 faults)" ycsb-a_MUT-1 ycsb-a_MUT-5 ycsb-a_MUT-9 ycsb-b_MUT-1 ycsb-b_MUT-5 ycsb-b_MUT-9 ycsb-f_MUT-1 ycsb-f_MUT-5 ycsb-f_MUT-9 overwrite-heavy_MUT-1 overwrite-heavy_MUT-5 overwrite-heavy_MUT-9 delete-heavy_MUT-1 delete-heavy_MUT-5 delete-heavy_MUT-9
+python3 analysis/paired_stats.py results/workload_diversity_per_seed.csv "Workload Diversity (5 presets x 4 faults)"
 ```
 
 ---

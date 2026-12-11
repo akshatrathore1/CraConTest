@@ -402,7 +402,7 @@ go test -v -count=1 -timeout 1200s -run TestNullControlMultiShape ./internal/exp
 ```
 
 Outputs: `results/null_control_multishape.csv`.
-Result: No violations, open errors, panics, or hangs are observed across the 108 evaluated runs (>50,000 crash states). The fixed workload shapes and dependent candidates do not support an independent-trial confidence bound on a population false-alarm probability.
+Result: No violations, open errors, panics, or hangs are observed across the 108 evaluated runs (57,050 crash states). The fixed workload shapes and dependent candidates do not support an independent-trial confidence bound on a population false-alarm probability.
 
 ### 4.7 Pebble Subsystem Discovery Benchmark (Workloads A, B, C under MUT-0)
 
@@ -476,7 +476,7 @@ go test -v -count=1 -run TestWorkloadDiversityBenchmark ./internal/exp
 go test -v -count=1 -run TestWorkloadDiversityBenchmark ./internal/exp -update
 
 # Paired statistical comparison:
-python3 analysis/paired_stats.py results/workload_diversity_per_seed.csv "Workload Diversity (5 presets x 4 faults)" ycsb-a_MUT-1 ycsb-a_MUT-5 ycsb-a_MUT-9 ycsb-b_MUT-1 ycsb-b_MUT-5 ycsb-b_MUT-9 ycsb-f_MUT-1 ycsb-f_MUT-5 ycsb-f_MUT-9 overwrite-heavy_MUT-1 overwrite-heavy_MUT-5 overwrite-heavy_MUT-9 delete-heavy_MUT-1 delete-heavy_MUT-5 delete-heavy_MUT-9
+python3 analysis/paired_stats.py results/workload_diversity_per_seed.csv "Workload Diversity (5 presets x 4 faults)"
 ```
 
 Outputs: `results/workload_diversity_summary.csv` and `results/workload_diversity_per_seed.csv`.
