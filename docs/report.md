@@ -28,17 +28,17 @@ Research question:
 We address this question through an eight-stage empirical evaluation on CockroachDB's Pebble (v2.1.7):
 
 1. **Stage 1 — Historical single-seed dense-fault outcomes (§2–§7):** These sections report the archived traces and oracle signatures reproducible at `b636fef`, with rankings evaluated offline. Fresh exploration with the Stage 2 source is a different signature experiment.
-   - **Zero false alarms (MUT-0):** Every crash candidate recovered to a legal state (2,150 of 2,150 in the main run, 302 of 302 in the smoke run).
+   - **Zero false alarms (MUT-0):** Every crash candidate in the archived Stage 1 traces (`go1.27.1`) recovered to a legal state (2,150 of 2,150 in `results/main_mut0/`, 302 of 302 in `results/smoke_mut0/`); fresh trace re-recording varies slightly across Go/Pebble builds (e.g., 284 candidates on fresh smoke at `v1.1.3`, 304 at `b636fef`) because Stage 1 is an archived-trace offline evaluation.
    - **Dense fault detection (MUT-1..MUT-4):** Every seeded fault was detected (28%–50% failure density), exposing lost acknowledged writes, malformed manifests, and corrupt tables.
-   - **Topological reachability pathology:** Uniform random (`B0`) reached a first failure in a median of 1–3 crashes, whereas naive topological reachability (`B4`) required 13–61 crashes. High downstream reachability early in the stored trace led `B4` to expend its initial testing budget before the first synchronous write is acknowledged (event 57 of 2,427 in `main_mut1`), where rollback to the initial state is legal.
+   - **Topological reachability pathology:** In Stage 1 archived 1,000-op runs (`results/main_mut1..4/positions.csv`), `B0` first failure is `1` on all four faults (`1–3` across 1,000 random shuffles in `random_x1000`), whereas naive topological reachability (`B4`, `combined`) requires `13–61` crashes (`55, 13, 39, 61`). In the Stage 2 32-seed 120-op benchmark (`results/benchmark_summary.csv`, `MUT-1..MUT-4`), `B0` (`Uniform Random`) median $k_1$ is `2.00–3.00` (`2.00, 2.00, 2.00, 3.00`), while `B4` (`combined`) median $k_1$ is `13.00–123.00` (`51.00, 13.00, 37.00, 123.00`). High downstream reachability early in the stored trace led `B4` to expend its initial testing budget before the first synchronous write is acknowledged (event 57 of 2,427 in `main_mut1`), where rollback to the initial state is legal.
    - **Signature coverage:** On historical MUT-1, B6 reached 13 signatures in 100 picks versus a B0 mean of 9.1 and B5's 7. B5 nevertheless reached all 15 first (§4.2–4.3).
 
 2. **Stage 2 — 32-seed in-sample benchmark and ordering ablation (§8):**
-   - Across 32 deterministic seeds (>11,000 crash states), `DCG` achieves optimal $k_1 = 1.00$ [1.00, 1.00] across all active fault models (`MUT-1..6`, `MUT-8`, `MUT-9`), with 0 false alarms on `MUT-0`.
+   - Across 32 deterministic seeds (`results/benchmark_per_seed.csv`, `MUT-1..MUT-9`, 288 unique `(fault_id, seed)` pairs, `95,848` evaluated crash states; `MUT-7` is a zero-failure no-op control excluded from paired statistical tests), `DCG` achieves optimal $k_1 = 1.00$ [1.00, 1.00] across all active fault models (`MUT-1..6`, `MUT-8`, `MUT-9`), with 0 false alarms on `MUT-0` (`10,920` evaluated crash states in the separate 32-seed in-memory null control).
    - On the 237 active seed-runs, DCG and DCG-FlagOnly each recorded 112/0/125 wins/losses/ties against R2 on `k1_single` and tied each other on all 237 draws. On per-seed shuffle means, DCG beat DCG-FlagOnly on 13 and tied on 224. The two strategies share scored representative selection; the comparison does not isolate binary flags.
 
 3. **Stage 3 — Parameterized & Stochastic Fault Generalization (`MUT-X1..X5`) and Out-of-Contract Control (`MUT-X6`) (§8.4):**
-   - The parameterized $k$-index (`MUT-X1..X3`), stochastic probability-$p$ (`MUT-X4..X5`), and out-of-contract silent write-loss (`MUT-X6`) fault families were committed to `internal/faults/faults.go` on `2026-11-01` (`c67a44a`, prior to tag `v1.0-dcg-pr-freeze`). The accounting-corrected `v1.1.3-evaluation-freeze` (`0c79236b1982`) regeneration (updating `v1.1.2-evaluation-freeze`, `f9202dfca579`) records **246 wins / 1 loss / 48 ties** against `R2` on the 12 analyzed in-contract settings, with mean $k_1$ speedups of approximately $2.0\times\text{--}19.9\times$ and a single `MUT-X4_p04` loss; `MUT-X6` remains non-significant (Holm $p = 1.0$) and includes regressions.
+   - The parameterized $k$-index (`MUT-X1..X3`), stochastic probability-$p$ (`MUT-X4..X5`), and out-of-contract silent write-loss (`MUT-X6`) fault families were committed to `internal/faults/faults.go` on `2026-11-01` (`c67a44a`, prior to tag `v1.0-dcg-pr-freeze`). The accounting-corrected `v1.1.3-evaluation-freeze` (`0c79236b1982`) regeneration (updating `v1.1.2-evaluation-freeze`, `f9202dfca579`) records **246 wins / 1 loss / 48 ties** against `R2` on single-draw `k1_single` across the 12 analyzed in-contract settings (Holm-adjusted one-sided sign test $p \le 0.006$, `alternative='greater'`, with mean $k_1$ speedups of approximately $2.0\times\text{--}19.9\times$ and a single `MUT-X4_p04` loss) and `295/0/0` on expected-rank `k1_failure_mean`; `MUT-X6` remains non-significant (`21/38/4` on `k1_single`, Holm-adjusted one-sided $p = 1.0$) and includes regressions.
    - `v1.0-dcg-pr-freeze` (`67bbe7d`) records the original chronology. Commit `3c492bd` changed features and ranking before `v1.1.2-evaluation-freeze` (`f9202dfca579`). The `v1.1.3-evaluation-freeze` (`0c79236b1982`) Stage 2 campaign reevaluates known settings; it is not a new blind holdout (§15.2).
 
 4. **Stage 4 — Real-World Case Study 1: CockroachDB Pebble Issue `#5825` (`MUT-0` vs. `BARRIER-5825`) & Partial-Retention Prior (`DCG-PR`) (§9):**
@@ -318,13 +318,13 @@ To address these limitations, the expanded evaluation incorporates principled sp
      - **Lifecycle / Partial Indicators (`HasClosedDirtyLog` & `UnsyncedDirEntryCount`):** Tracks WAL files closed while holding dirty unpersisted bytes (`HasClosedDirtyLog` / `DirtyLogBytes`) and multi-entry unsynced directory populations (`UnsyncedDirEntryCount`) for partial-retention races.
    - **Performance and scope:** The indicators inspect the same missing barriers that the synthetic faults suppress. Frequent first-candidate discoveries are observations on those mechanisms, not predictions for arbitrary faults. DCG-FlagOnly retains the full scored representative selector. No failures were observed on the 32 evaluated MUT-0 endpoint runs.
 
-### 32-Seed Benchmark Summary Tables
+### 8.3 32-Seed Benchmark Summary Tables
 
-> **Per-Seed Shuffle Aggregation:** Under `v1.1.3-evaluation-freeze` (`0c79236b1982`, updating `v1.1.2-evaluation-freeze`), `R1`, `R2`, `DCG-FlagOnly`, and `B0` record per-seed means over 100 ranking shuffles in the main benchmark; B0 also retains shuffle medians and percentiles. For uniform B0 sampling without replacement from $N$ candidates containing $m>0$ failures, the theoretical first-failure expectation is $E[K_1]=(N+1)/(m+1)$. A finite shuffle mean estimates this expectation; it is not identical to it by construction. R1, R2, and DCG-FlagOnly impose additional ordering or partitioning and do not share that uniform-permutation expectation. The ingest and diversity evaluations use 50 shuffles, and the diversity smoke checks use 10. `analysis/paired_stats.py` aligns its primary summary table (means, ratios, CIs, and paired tests) on `k1_failure_mean` (imputed on missed failures) and separately reports single-draw (`k1_single`) paired sign/Wilcoxon tests when `k1_single` differs. Note that `MUT-0` in Table 1/Table 2 below summarizes the separate 32-seed null-control verification (`TrackMUT0: true`); `results/benchmark_summary.csv` and `results/benchmark_per_seed.csv` export `MUT-1` through `MUT-9` only.
+> **Per-Seed Shuffle Aggregation:** Under `v1.1.3-evaluation-freeze` (`0c79236b1982`, updating `v1.1.2-evaluation-freeze`), `R1`, `R2`, `DCG-FlagOnly`, and `B0` record per-seed means over 100 ranking shuffles in the main benchmark; B0 also retains shuffle medians and percentiles. For uniform B0 sampling without replacement from $N$ candidates containing $m>0$ failures, the theoretical first-failure expectation is $E[K_1]=(N+1)/(m+1)$. A finite shuffle mean estimates this expectation; it is not identical to it by construction. R1, R2, and DCG-FlagOnly impose additional ordering or partitioning and do not share that uniform-permutation expectation. The ingest and diversity evaluations use 50 shuffles, and the diversity smoke checks use 10. `analysis/paired_stats.py` aligns its primary summary table (means, ratios, CIs, and paired tests) on `k1_failure_mean` (imputed on missed failures) and separately reports single-draw (`k1_single`) paired sign/Wilcoxon tests when `k1_single` differs. Note that `MUT-0` in Table 8.1/Table 8.2 below summarizes the separate 32-seed null-control verification (`TrackMUT0: true`); `results/benchmark_summary.csv` and `results/benchmark_per_seed.csv` export `MUT-1` through `MUT-9` only.
 
-Across 32 deterministic workload seeds (>11,000 evaluated crash candidates):
+Across 32 deterministic workload seeds (`95,848` evaluated crash states across `MUT-1..MUT-9`, 288 unique `(fault_id, seed)` pairs; `MUT-7` is a zero-failure no-op control excluded from paired statistical tests, and `MUT-0` is evaluated separately in the `10,920`-state in-memory null control):
 
-#### Table 1: Cost-to-First-Failure ($k_1$ Mean [95% CI])
+#### Table 8.1: Cost-to-First-Failure ($k_1$ Mean [95% CI])
 
 First-failure costs are conditional on a seed having a failure. For controls with no failures, the CSV's `0.00` is a sentinel for no discovery, not a failure found at zero cost.
 
@@ -341,7 +341,7 @@ First-failure costs are conditional on a seed having a failure. For controls wit
 | **MUT-8** | Compaction SST Sync Drop | 15.2% | **1.00** [1.00, 1.00] | **1.00** [1.00, 1.00] | **1.00** [1.00, 1.00] | 3.42 [3.30, 3.54] | 3.32 [3.17, 3.48] | **1.00** [1.00, 1.00] | 55.25 [54.85, 55.65] | 6.49 [6.19, 6.80] |
 | **MUT-9** | Single $k$-th Directory Sync Drop | 41.4% | **1.00** [1.00, 1.00] | **1.00** [1.00, 1.00] | **1.00** [1.00, 1.00] | 1.38 [1.34, 1.41] | 1.20 [1.18, 1.23] | **1.00** [1.00, 1.00] | 17.00 [17.00, 17.00] | 2.42 [2.33, 2.51] |
 
-#### Table 2: Distinct failing `(StateKey, retention)` classes within 25 and 100 candidate tests (means)
+#### Table 8.2: Distinct failing `(StateKey, retention)` classes within 25 and 100 candidate tests (means)
 
 | Fault Model | DCG ($S_{25}$ / $S_{100}$) | DCG-FlagOnly | RHG | R2 | R1 | LIFO | B6 | B0 |
 |---|---|---|---|---|---|---|---|---|
@@ -357,7 +357,7 @@ First-failure costs are conditional on a seed having a failure. For controls wit
 
 > **MUT-6 Denominators:** Both `results/benchmark_summary.csv` and `analysis/paired_stats.py` restrict `MUT-6` $S_{25}$ and $S_{100}$ averages to the 13 seeds containing failures, giving conditional $S_{25}=4.00$ for DCG and $2.68$ for R2 (whereas averaging across all 32 evaluated seeds gives $52/32=1.62$ for DCG).
 
-### POSIX Durability Priors & DCG-FlagOnly Ablation
+#### POSIX Durability Priors & DCG-FlagOnly Ablation
 
 1. **General POSIX Durability-Contract Priors:**
    In the evaluated VFS model, syncing file data does not make a newly created directory entry durable. DCG tracks both kinds of pending work. Directory-entry tracking was added after inspecting MUT-9, so this is a known mechanism. On the exported MUT-9 setting ($k=1$, 41.4% failure density), DCG's $S_{100}=27.00$ versus B0's 9.79; at 25 picks the corresponding means are 25.00 and 3.31.
@@ -640,7 +640,7 @@ We evaluated 32 canonical seeds (`seed = 1..32`, 25 ops, `SyncEvery: 4, FlushEve
 #### 13.5.4 Findings & Analysis
 1. **Observed Elimination Under the Barrier Intervention:** No prefix consistency violations were observed with `BARRIER-INGEST` across the 32 evaluated seeds ($S_{25}=0.00, S_{100}=0.00$), compared with 276 failures across 22 seeds without it. This controlled result supports the WAL/MANIFEST ordering mechanism within the evaluated workload and crash model; it does not prove uniqueness of the mechanism outside that scope.
 2. **Seed Overlap Dynamics:** Under endpoint (`0%/100%`) retention, **22 of 32 seeds** exhibit prefix violations (276 total failures; seeds `3, 5, 7, 8, 9, 16, 20, 23, 26, 29` have 0 failures because randomly generated ingest keys overlapped the active memtable and took the `asFlushable = true` branch, which synchronously flushes the WAL via `commit.directWrite` at `commit.go:289`) while **0 of 32 seeds** fail under `BARRIER-INGEST`.
-3. **Ranking Result:** Under `MUT-0`, `DCG` and `DCG-PR` achieve median/mean $k_1 = 1.00/2.18$, compared with R2 22.00/27.00 and corrected B0 23.50/34.32. The paired DCG/R2 comparison is 22/0/0 (sign $p=2.38\times 10^{-7}$, Wilcoxon $p=5.00\times 10^{-5}$) on single-draw `k1_single` and 22/0/0 (sign $p=2.38\times 10^{-7}$, Wilcoxon $p=2.38\times 10^{-7}$) on expected-rank `k1_failure_mean`.
+3. **Ranking Result:** Under `MUT-0`, `DCG` and `DCG-PR` (which are identical under 0%/100% retention) achieve median/mean $k_1 = 1.00/2.18$, compared with R2 22.00/27.00 and corrected B0 23.50/34.32. The one-sided paired DCG/R2 comparison is 22/0/0 (one-sided sign $p=2.38\times 10^{-7}$, Wilcoxon $p=5.00\times 10^{-5}$) on single-draw `k1_single` and 22/0/0 (one-sided sign $p=2.38\times 10^{-7}$, Wilcoxon $p=2.38\times 10^{-7}$) on expected-rank `k1_failure_mean`.
 
 ---
 
@@ -773,8 +773,8 @@ The [artifact ledger](../results/README.md#provenance-and-cross-validation-contr
 | `MUT-5` universe-scaling (`120..1200` ops) | `go test -v -count=1 -timeout 1200s -run TestScalingMUT5 ./internal/exp -update` | `results/scaling_mut5_summary.csv`, `results/scaling_mut5_per_seed.csv` |
 | Multi-shape null control (`108` runs, `12` shapes) | `go test -v -count=1 -timeout 1200s -run TestNullControlMultiShape ./internal/exp -update` | `results/null_control_multishape.csv` |
 | Subsystem empirical discovery (Workloads A, B, C under `MUT-0`) | `go test -v -count=1 -run TestSubsystemDiscovery ./internal/exp -update` | `results/subsystem_discovery.csv` |
-| Direct L0 `db.Ingest` 32-seed benchmark | `go test -v -count=1 -run TestCaseStudyIngestBenchmark ./internal/exp -update-artifacts` | `results/casestudy_ingest_summary.csv`, `results/casestudy_ingest_per_seed.csv` |
-| Workload diversity benchmark 5 presets | `go test -v -count=1 -run TestWorkloadDiversityBenchmark ./internal/exp -update-artifacts` | `results/workload_diversity_summary.csv`, `results/workload_diversity_per_seed.csv` |
+| Direct L0 `db.Ingest` 32-seed benchmark | `go test -v -count=1 -run TestCaseStudyIngestBenchmark ./internal/exp -update` | `results/casestudy_ingest_summary.csv`, `results/casestudy_ingest_per_seed.csv` |
+| Workload diversity benchmark 5 presets | `go test -v -count=1 -run TestWorkloadDiversityBenchmark ./internal/exp -update` | `results/workload_diversity_summary.csv`, `results/workload_diversity_per_seed.csv` |
 
 > **Chronology:** The initial tag, later feature/ranking changes, and accounting-corrected reevaluation are distinguished in §15.2. The current Stage 2 settings are not a new blind holdout.
 

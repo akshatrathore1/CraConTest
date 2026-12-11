@@ -12,7 +12,7 @@ three MUT-0 recordings of the main workload). This is why crash states are alway
 from a stored trace and never by re-running the engine. The committed run directories
 under `results/` are the Stage 1 reference inputs; Stage 2 publishes summary and per-seed tables instead of individual traces.
 
-**Measurement provenance.** The 14 stamped Stage 2 CSVs name generating source `0c79236b1982` (`v1.1.3-evaluation-freeze`), not the commit containing the exports. The earlier `28cfc62..90b1ffe` exports instead identify `v1.1.2-evaluation-freeze` (`f9202dfca579`). Use the CSVs from the release checkout for statistical analysis. The current in-sample report and its two CSVs were exported together on Windows amd64 with Go 1.27.4; report wording was subsequently clarified without changing the measurements. The other CSV schemas do not record the runtime. See the [artifact ledger](../results/README.md#provenance-and-cross-validation-contract).
+**Measurement provenance.** The 14 stamped Stage 2 CSVs name generating source `0c79236b1982` (`v1.1.3-evaluation-freeze`), not the commit containing the exports. Checking out tag `v1.1.3-evaluation-freeze` (`0c79236b1982`) gives the exact generating source tree (whose committed `results/` snapshot still holds the earlier `v1.1.2-evaluation-freeze` / `f9202dfca579` CSVs), whereas the `0c79236b1982`-stamped Stage 2 CSVs live on `main` from commit `cdd8691` onward. Reproducing the CSVs from scratch runs from a worktree at `v1.1.3-evaluation-freeze` and compares against the CSVs on `main`, while reproducing paired statistics runs directly on `main`. The current in-sample report and its two CSVs were exported together on Windows amd64 with Go 1.27.4; report wording was subsequently clarified without changing the measurements. The other CSV schemas do not record the runtime. See the [artifact ledger](../results/README.md#provenance-and-cross-validation-contract).
 
 The archived in-sample report at `90b1ffe` records Go 1.27.3. That runtime belongs to the earlier export, not the current in-sample run. Stage 1 retains the original traces and historical oracle outcomes present at `b636fef`; its discovery tables were evaluated offline from those outcomes. A fresh exploration with the Stage 2 oracle is not the reference experiment. Section 2 gives both reproduction paths.
 
@@ -409,14 +409,16 @@ Result: No violations, open errors, panics, or hangs are observed across the 108
 To evaluate whether unfaulted Pebble v2.1.7 (`MUT-0`) exhibits crash-consistency vulnerabilities during multi-file and directory-marker mutations, the subsystem discovery suite executes Workload A (External SSTable Ingestion), Workload B (Live Format-Version Ratcheting), and Workload C (Combined Lifecycle Stress) across seeds `42, 100, 777` under intermediate retention policies `[0, 50, 100]`:
 
 ```bash
-# Read-only validation of committed artifact:
+# Read-only validation of committed artifact + reduced-size smoke trials (45-55 ops, seed 42):
 go test -v -run TestSubsystemDiscovery ./internal/exp
 
-# Full regeneration of discovery CSV:
+# Full 80-op, 3-seed (42, 100, 777) regeneration of discovery CSV:
 go test -v -run TestSubsystemDiscovery ./internal/exp -update
 ```
 
 Outputs: `results/subsystem_discovery.csv` (9 data rows).
+
+> **CI Smoke Mode vs. `-update` Full Mode:** Default `go test -run TestSubsystemDiscovery ./internal/exp` validates the committed 9-row `results/subsystem_discovery.csv` schema/invariants (including `oracle_errors == 0`) and executes reduced-size smoke trials (45–55 operations, seed `42`); full 80-operation, 3-seed (`42, 100, 777`) regeneration runs only with `-update`. On Workload B (live format-version ratcheting), the test enforces zero open errors and zero panics on all post-ratchet candidates (`Event >= ratchetBegin`), while permitting transient pre-op-1 initialization open errors under 50% partial retention.
 
 To regenerate `results/subsystem_discovery.csv`, run `TestSubsystemDiscovery ... -update` above—it is the canonical generator (CLI `benchmark` defaults to `KeyCount = 16, ValueBytes = 64, SyncEvery = 8` and does not expose `-spec`, whereas `TestSubsystemDiscovery` runs with `KeyCount = 64, ValueBytes = 128, SyncEvery = 10`; `benchmark` also exposes `-key-count`, `-value-bytes`, `-sync-every`, `-flush-every`, and `-compact-at`). For exploratory standalone CLI runs with the same maintenance flags (omitting `-report` prints Markdown to stdout only when `-csv` and `-per-seed-csv` are also omitted):
 
@@ -444,6 +446,40 @@ go run ./cmd/cracontest benchmark -faults MUT-0 -seeds 42,100,777 -ops 80 -inges
 - **Workload A (External SSTable Ingestion):** 0 lost committed keys. 40 prefix violations across seeds 42 (15) and 777 (25) reveal a cross-channel commit-order hole on direct L0 ingest: when `db.Ingest` takes the non-overlapping direct L0 shortcut (`asFlushable = false`), Pebble allocates sequence number $s_2 > s_1$ (`ingest.go:1703`) and syncs `MANIFEST` (`version_set.go:649`) without syncing the active `.log` WAL containing preceding `NoSync` writes at sequence number $s_1 < s_2$. Upon a 0%-retention crash, $s_2$ survives via `MANIFEST` while $s_1$ is lost from the unsynced `WAL`, creating a cross-channel sequence hole (whereas overlapping flushable ingest syncs the shared WAL at `commit.go:289` and preserves strict prefix order).
 - **Workload B (Live Format-Version Ratcheting):** 0 violations, 0 panics, and 3 open errors under 50% retention at initial database creation cutoffs (0 on seed 42, 2 on seed 100, 1 on seed 777).
 - **Workload C (Combined Lifecycle Stress):** 0 lost committed keys, 0 panics. 15 open errors occur exclusively under 50% partial retention during manifest rotation and checkpointing prior to directory sync (5 on seed 42, 7 on seed 100, 3 on seed 777).
+
+### 4.8 Direct L0 `db.Ingest` 32-Seed Benchmark (`MUT-0` vs. `BARRIER-INGEST`)
+
+Evaluates cross-channel commit-order behavior between unsynced `NoSync` WAL writes and synced `MANIFEST` ingests across 32 seeds (`seed = 1..32`, 25 ops) under endpoint `[0, 100]` retention:
+
+```bash
+# Read-only validation of committed artifacts:
+go test -v -count=1 -run TestCaseStudyIngestBenchmark ./internal/exp
+
+# Full regeneration of summary and per-seed CSVs:
+go test -v -count=1 -run TestCaseStudyIngestBenchmark ./internal/exp -update
+
+# Paired statistical comparison:
+python3 analysis/paired_stats.py results/casestudy_ingest_per_seed.csv "Direct L0 Ingest (MUT-0)" MUT-0
+```
+
+Outputs: `results/casestudy_ingest_summary.csv` and `results/casestudy_ingest_per_seed.csv`.
+
+### 4.9 Multi-Distribution Workload Diversity Suite (5 Presets x 4 Faults)
+
+Evaluates generalization across 5 standardized access distributions (`ycsb-a`, `ycsb-b`, `ycsb-f`, `overwrite-heavy`, `delete-heavy`), 16 seeds (`seed = 1..16`, 25 ops), and 4 fault models (`MUT-0`, `MUT-1`, `MUT-5`, `MUT-9`):
+
+```bash
+# Read-only validation of committed artifacts:
+go test -v -count=1 -run TestWorkloadDiversityBenchmark ./internal/exp
+
+# Full regeneration of summary and per-seed CSVs:
+go test -v -count=1 -run TestWorkloadDiversityBenchmark ./internal/exp -update
+
+# Paired statistical comparison:
+python3 analysis/paired_stats.py results/workload_diversity_per_seed.csv "Workload Diversity (5 presets x 4 faults)" ycsb-a_MUT-1 ycsb-a_MUT-5 ycsb-a_MUT-9 ycsb-b_MUT-1 ycsb-b_MUT-5 ycsb-b_MUT-9 ycsb-f_MUT-1 ycsb-f_MUT-5 ycsb-f_MUT-9 overwrite-heavy_MUT-1 overwrite-heavy_MUT-5 overwrite-heavy_MUT-9 delete-heavy_MUT-1 delete-heavy_MUT-5 delete-heavy_MUT-9
+```
+
+Outputs: `results/workload_diversity_summary.csv` and `results/workload_diversity_per_seed.csv`.
 
 ## 5. Acceptance Tests
 

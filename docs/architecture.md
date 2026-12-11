@@ -102,6 +102,9 @@ exclusively in Phase 3 EXPLORE by replaying trace prefixes into a fresh `vfs.New
 - Small memtable sizes and explicit `Flush`/`Compact` calls ensure the trace
   contains table creation, manifest updates, and directory syncs, not just WAL
   writes.
+- Raw WAL `Write` payload bytes in `trace.json` can exhibit minor per-run variation
+  across repeated recordings while event counts, candidate universes, and crash
+  outcomes remain identical.
 
 ### Phase 2: PLAN (offline, no engine execution)
 
