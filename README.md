@@ -120,7 +120,7 @@ See [docs/architecture.md](docs/architecture.md) for full architectural details.
 
 ### Prerequisites
 
-- Go 1.27+ (`go.mod` specifies Go 1.27.4).
+- Go 1.27+ (`go.mod` specifies Go 1.27.5).
 - Python 3.12+ (for statistical analysis in `analysis/paired_stats.py`; pinned to `scipy==1.18.1` in `analysis/requirements.txt`, resolving `numpy` transitively, verified on CPython 3.12 and 3.15).
 - OS: Linux (Ubuntu/ext4) or Windows (NTFS). On Windows, build and test with `$env:CGO_ENABLED="0"`.
 

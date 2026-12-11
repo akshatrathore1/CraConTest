@@ -42,7 +42,7 @@ New runtime measurements (wall-clock timings) need not be byte-identical to the 
 
 ## 1. Build
 
-Prerequisites are Go 1.27.4 (pinned in `go.mod` and CI) and Python 3.12 or newer
+Prerequisites are Go 1.27.5+ (minimum `go 1.27.5` in `go.mod`; CI tracks the latest 1.27.x patch) and Python 3.12 or newer
 for statistical analysis. The analysis dependency is pinned to `scipy==1.18.1`
 in `analysis/requirements.txt` (resolving `numpy` transitively); the reference statistical results were verified with CPython 3.15.2.
 On Windows PowerShell set `$env:CGO_ENABLED="0"`, build `cracontest.exe`, and use `python` or `py` in place of `python3`; run the race detector on Linux or WSL2.

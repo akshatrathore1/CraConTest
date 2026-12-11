@@ -1,6 +1,6 @@
 module github.com/akshatrathore1/CraConTest
 
-go 1.27.4
+go 1.27.5
 
 require github.com/cockroachdb/pebble/v2 v2.1.7
 
