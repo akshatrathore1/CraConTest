@@ -643,6 +643,135 @@ func TestInspectCheckpointRecovery_Outcomes(t *testing.T) {
 	})
 }
 
+func TestInspectCheckpointRecovery_MultipleCheckpoints(t *testing.T) {
+	createValidCheckpointDB := func(t *testing.T, fs vfs.FS, dir, key, val string, flush bool) {
+		t.Helper()
+		db, err := pebble.Open(dir, &pebble.Options{FS: fs, Logger: recovery.PanicLogger{}})
+		if err != nil {
+			t.Fatalf("pebble.Open(%q): %v", dir, err)
+		}
+		if err := db.Set([]byte(key), []byte(val), pebble.Sync); err != nil {
+			_ = db.Close()
+			t.Fatalf("db.Set(%q): %v", dir, err)
+		}
+		if flush {
+			if err := db.Flush(); err != nil {
+				_ = db.Close()
+				t.Fatalf("db.Flush(%q): %v", dir, err)
+			}
+		}
+		if err := db.Close(); err != nil {
+			t.Fatalf("db.Close(%q): %v", dir, err)
+		}
+
+		entries, err := fs.List(dir)
+		if err != nil {
+			t.Fatalf("fs.List(%q): %v", dir, err)
+		}
+		hasPointer := false
+		for _, e := range entries {
+			if strings.Contains(e, "marker.manifest") || e == "CURRENT" {
+				hasPointer = true
+				break
+			}
+		}
+		if !hasPointer {
+			t.Fatalf("%q missing manifest pointer in entries %v", dir, entries)
+		}
+	}
+
+	t.Run("ValidFirstThenDanglingMarkerSecond", func(t *testing.T) {
+		fs := vfs.NewMem()
+		createValidCheckpointDB(t, fs, "checkpoint_00001", "ck1", "cv1", false)
+
+		if err := fs.MkdirAll("checkpoint_00002", 0755); err != nil {
+			t.Fatalf("MkdirAll checkpoint_00002: %v", err)
+		}
+		mf, err := fs.Create("checkpoint_00002/marker.manifest.000001.MANIFEST-000099", "unspecified")
+		if err != nil {
+			t.Fatalf("Create marker.manifest: %v", err)
+		}
+		if err := mf.Close(); err != nil {
+			t.Fatalf("Close marker.manifest: %v", err)
+		}
+
+		outcome := oracle.Outcome{Class: oracle.ClassValid}
+		exp.InspectCheckpointRecovery(fs, 2*time.Second, []string{"pebble-manifest"}, &outcome)
+		if outcome.Class != oracle.ClassOpenError {
+			t.Fatalf("expected ClassOpenError from checkpoint_00002, got %s (detail=%q)", outcome.Class, outcome.Detail)
+		}
+		if !strings.HasPrefix(outcome.Detail, "checkpoint: ") {
+			t.Fatalf("expected 'checkpoint: ' prefix, got %q", outcome.Detail)
+		}
+		if !strings.Contains(outcome.Detail, "MANIFEST-000099") {
+			t.Fatalf("expected detail referencing checkpoint_00002 missing MANIFEST-000099, got %q", outcome.Detail)
+		}
+		if outcome.Rule != "" {
+			t.Fatalf("expected empty rule, got %q", outcome.Rule)
+		}
+		expectedSig := exp.FormatOpenErrorSignature(outcome.Detail)
+		if outcome.Signature != expectedSig {
+			t.Fatalf("expected signature %q, got %q", expectedSig, outcome.Signature)
+		}
+	})
+
+	t.Run("ValidFirstThenCorruptSSTSecond", func(t *testing.T) {
+		fs := vfs.NewMem()
+		createValidCheckpointDB(t, fs, "checkpoint_00001", "ck1", "cv1", false)
+		createValidCheckpointDB(t, fs, "checkpoint_00002", "ck2", "cv2", true)
+
+		entries, err := fs.List("checkpoint_00002")
+		if err != nil {
+			t.Fatalf("List checkpoint_00002: %v", err)
+		}
+		sstFound := false
+		for _, e := range entries {
+			if strings.HasSuffix(e, ".sst") {
+				sstFound = true
+				fPath := "checkpoint_00002/" + e
+				f, err := fs.OpenReadWrite(fPath, "unspecified")
+				if err != nil {
+					t.Fatalf("OpenReadWrite %s: %v", fPath, err)
+				}
+				_, _ = f.WriteAt([]byte("corrupted sst bytes"), 0)
+				_ = f.Close()
+				break
+			}
+		}
+		if !sstFound {
+			t.Fatal("no .sst file found in checkpoint_00002")
+		}
+
+		outcome := oracle.Outcome{Class: oracle.ClassValid}
+		exp.InspectCheckpointRecovery(fs, 2*time.Second, []string{"pebble-sst"}, &outcome)
+		if outcome.Class != oracle.ClassViolation {
+			t.Fatalf("expected ClassViolation from checkpoint_00002, got %s (detail=%q)", outcome.Class, outcome.Detail)
+		}
+		if outcome.Rule != "structural" {
+			t.Fatalf("expected rule 'structural', got %q", outcome.Rule)
+		}
+		if !strings.HasPrefix(outcome.Detail, "checkpoint integrity: ") {
+			t.Fatalf("expected 'checkpoint integrity: ' prefix, got %q", outcome.Detail)
+		}
+		expectedSig := oracle.FormatSignature("structural", "checkpoint", []string{"pebble-sst"})
+		if outcome.Signature != expectedSig {
+			t.Fatalf("expected signature %q, got %q", expectedSig, outcome.Signature)
+		}
+	})
+
+	t.Run("ValidFirstAndValidSecond", func(t *testing.T) {
+		fs := vfs.NewMem()
+		createValidCheckpointDB(t, fs, "checkpoint_00001", "ck1", "cv1", false)
+		createValidCheckpointDB(t, fs, "checkpoint_00002", "ck2", "cv2", false)
+
+		outcome := oracle.Outcome{Class: oracle.ClassValid}
+		exp.InspectCheckpointRecovery(fs, 2*time.Second, []string{"data"}, &outcome)
+		if outcome.Class != oracle.ClassValid {
+			t.Fatalf("expected ClassValid when all checkpoints recover cleanly, got %s (detail=%q)", outcome.Class, outcome.Detail)
+		}
+	})
+}
+
 func TestRunExploreJournalStartedOnlyRecordsHang(t *testing.T) {
 	events, hist := runSmallWorkload(t, 6)
 	universe, err := candidate.Build(events, 7, []int{0, 100})
