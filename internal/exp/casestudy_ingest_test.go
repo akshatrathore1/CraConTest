@@ -174,12 +174,12 @@ func assertDirectL0IngestPath(t *testing.T, events []trace.Event) int {
 		}
 	}
 	if ingestOps == 0 || directL0Count == 0 {
-		t.Fatalf("expected direct L0 ingest ops > 0, got ingestOps=%d directL0Count=%d", ingestOps, directL0Count)
+		t.Fatalf("expected direct (non-flushable) ingest ops > 0, got ingestOps=%d directL0Count=%d", ingestOps, directL0Count)
 	}
 	return directL0Count
 }
 
-// TestCaseStudyIngestABSmoke verifies the Direct L0 Ingest prefix-hole failure on Seed 1 at ret=0.00
+// TestCaseStudyIngestABSmoke verifies the Direct (non-flushable) Ingest prefix-hole failure on Seed 1 at ret=0.00
 // under MUT-0 (BarrierIngest: false), and asserts 0 violations under BARRIER-INGEST (BarrierIngest: true).
 func TestCaseStudyIngestABSmoke(t *testing.T) {
 	// Condition A: MUT-0 (BarrierIngest: false), ret=0.00
@@ -217,13 +217,13 @@ func TestCaseStudyIngestABSmoke(t *testing.T) {
 	}
 	t.Logf("Condition B (BARRIER-INGEST): totalFailures=%d, prefix violations=%d (PASS)", totalFailuresB, prefixViolsB)
 
-	// Assert that Condition A and Condition B execute the exact same number of Direct L0 (asFlushable == false) ingests.
+	// Assert that Condition A and Condition B execute the exact same number of Direct (non-flushable) (asFlushable == false) ingests.
 	directL0CountA := assertDirectL0IngestPath(t, eventsA)
 	directL0CountB := assertDirectL0IngestPath(t, eventsB)
 	if directL0CountA != directL0CountB || directL0CountB <= 0 {
-		t.Fatalf("expected identical direct L0 ingest counts > 0, got Condition A=%d, Condition B=%d", directL0CountA, directL0CountB)
+		t.Fatalf("expected identical direct (non-flushable) ingest counts > 0, got Condition A=%d, Condition B=%d", directL0CountA, directL0CountB)
 	}
-	t.Logf("Direct L0 ingest operations executed: Condition A=%d, Condition B=%d (PASS)", directL0CountA, directL0CountB)
+	t.Logf("Direct (non-flushable) ingest operations executed: Condition A=%d, Condition B=%d (PASS)", directL0CountA, directL0CountB)
 }
 
 type ingestStratSpec struct {
@@ -688,7 +688,7 @@ func writeAndRunIngestSuite(t *testing.T, perSeedPath, summaryPath string, seeds
 	}
 }
 
-// TestCaseStudyIngestBenchmark evaluates the Direct L0 Ingest prefix race across 32 canonical seeds (1..32)
+// TestCaseStudyIngestBenchmark evaluates the Direct (non-flushable) Ingest prefix race across 32 canonical seeds (1..32)
 // under MUT-0 (BarrierIngest: false) and BARRIER-INGEST (BarrierIngest: true) across 11 strategies.
 // When -update is false, it validates committed CSVs and runs a live 3-policy [0,50,100] smoke matrix into TempDir.
 func TestCaseStudyIngestBenchmark(t *testing.T) {

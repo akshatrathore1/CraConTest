@@ -1659,6 +1659,8 @@ func TestDeterministicPartialCloneUnsyncedTruncation(t *testing.T) {
 			sawFull = true
 		case bytes.Equal(got50, shortData):
 			sawShort = true
+		case len(got50) == 0:
+			// Valid 50% partial retention of the unsynced replacement inode before its write.
 		default:
 			t.Fatalf("seed %d: unexpected hybrid truncation content %q", seed, got50)
 		}
@@ -2422,5 +2424,110 @@ func TestClonePartialRetentionRenameNoCrossInodeTear(t *testing.T) {
 		if !bytes.Equal(got, aa) && !bytes.Equal(got, bb) {
 			t.Fatalf("seed %d: cross-inode tear detected (neither AA nor BB; block0=%c block1=%c)", seed, got[0], got[4096])
 		}
+	}
+}
+
+func TestClonePartialRetentionRenameUnsyncedNewInode(t *testing.T) {
+	rec := vfsrec.New(vfs.NewMem())
+	if err := rec.MkdirAll("db", 0755); err != nil {
+		t.Fatal(err)
+	}
+	rootDir, err := rec.OpenDir("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rootDir.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rootDir.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	aa := bytes.Repeat([]byte{'A'}, 8192)
+	bb := bytes.Repeat([]byte{'B'}, 8192)
+
+	// Synced db/a.dat
+	fa, err := rec.Create("db/a.dat", vfs.WriteCategoryUnspecified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fa.Write(bytes.Clone(aa)); err != nil {
+		t.Fatal(err)
+	}
+	if err := fa.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := fa.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dir, err := rec.OpenDir("db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unsynced db/b.dat
+	fb, err := rec.Create("db/b.dat", vfs.WriteCategoryUnspecified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fb.Write(bytes.Clone(bb)); err != nil {
+		t.Fatal(err)
+	}
+	if err := fb.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unsynced Rename replacing synced db/a.dat with unsynced db/b.dat.
+	if err := rec.Rename("db/b.dat", "db/a.dat"); err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := replay.Replay(rec.Events())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+
+	readFile := func(fsys vfs.FS, path string) []byte {
+		f, err := fsys.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		b, err := io.ReadAll(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	sawPartialB := false
+	for seed := uint64(0); seed < 100; seed++ {
+		cl, err := state.Clone(50, seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := readFile(cl, "db/a.dat")
+		hasA := bytes.Contains(got, []byte{'A'})
+		hasB := bytes.Contains(got, []byte{'B'})
+		if hasA && hasB {
+			t.Fatalf("seed %d: cross-inode tear detected (both A and B present)", seed)
+		}
+		if hasA && !bytes.Equal(got, aa) {
+			t.Fatalf("seed %d: unexpected partial A content", seed)
+		}
+		if !hasA && !bytes.Equal(got, bb) {
+			sawPartialB = true
+		}
+	}
+	if !sawPartialB {
+		t.Fatalf("expected partial retention of unsynced renamed-over inode b across 100 seeds, but always got full 8 KiB B or A")
 	}
 }

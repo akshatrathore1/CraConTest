@@ -115,8 +115,8 @@ python3 analysis/paired_stats.py results/casestudy_pebble5825_per_seed.csv "Pebb
 # Pebble Checkpoint Case Study Benchmark (MUT-0)
 python3 analysis/paired_stats.py results/casestudy_checkpoint_per_seed.csv "Pebble Checkpoint Case Study (32 seeds)" MUT-0
 
-# Direct L0 db.Ingest 32-Seed Benchmark (MUT-0)
-python3 analysis/paired_stats.py results/casestudy_ingest_per_seed.csv "Direct L0 Ingest (MUT-0)" MUT-0
+# Direct (non-flushable) db.Ingest 32-Seed Benchmark (MUT-0)
+python3 analysis/paired_stats.py results/casestudy_ingest_per_seed.csv "Direct (non-flushable) Ingest (MUT-0)" MUT-0
 
 # Multi-Distribution Workload Diversity Suite (5 presets x 4 faults)
 python3 analysis/paired_stats.py results/workload_diversity_per_seed.csv "Workload Diversity (5 presets x 4 faults)"

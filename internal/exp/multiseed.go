@@ -946,7 +946,7 @@ func GenerateMultiSeedReportMarkdown(res *BenchmarkResult) string {
 	sb.WriteString(fmt.Sprintf("| **MUT-4** | Dense/Sparse | Memtable SST flush syncs suppressed | Open error (`v1:open_error:table_corrupt`) | %s |\n", densityOf(faults.MUT4, "not evaluated")))
 	sb.WriteString(fmt.Sprintf("| **MUT-5** | Sparse | Strictly $k$-th WAL sync dropped ($k=%d$) | Prefix / durability violation (`v1:<sha256>`) | %s |\n", walDropK, densityOf(faults.MUT5, "not evaluated")))
 	sb.WriteString(fmt.Sprintf("| **MUT-6** | Sparse | Second `MANIFEST` sync dropped (first post-open manifest sync) | Prefix / durability violation (`v1:<sha256>`) | %s |\n", densityOf(faults.MUT6, "not evaluated")))
-	sb.WriteString(fmt.Sprintf("| **MUT-7** | No-op Control | Directory sync drop after `CURRENT`/`OPTIONS` rename | None (Pebble v2 creates `CURRENT` once on Open) | %s |\n", densityOf(faults.MUT7, "not evaluated")))
+	sb.WriteString(fmt.Sprintf("| **MUT-7** | Fires, 0 Observed Failures | Directory sync drop after `CURRENT`/`OPTIONS` rename | None (Pebble v2 creates `CURRENT` once on Open) | %s |\n", densityOf(faults.MUT7, "not evaluated")))
 	sb.WriteString(fmt.Sprintf("| **MUT-8** | Windowed | Compaction/flush SST sync drop after `CompactionBegin` (RocksDB #10460) | Open error (`v1:open_error:table_corrupt`) | %s |\n", densityOf(faults.MUT8, "not evaluated")))
 	sb.WriteString(fmt.Sprintf("| **MUT-9** | Dense/Sparse | Single $k$-th directory sync drop ($k=%d$) | Prefix / durability violation (`v1:<sha256>`) | %s ($k=%d$) |\n\n", dirDropK, densityOf(faults.MUT9, "not evaluated"), dirDropK))
 

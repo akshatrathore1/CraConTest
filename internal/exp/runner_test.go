@@ -461,7 +461,7 @@ type customCheckpointFS struct {
 
 func (c *customCheckpointFS) List(dir string) ([]string, error) {
 	c.listCount++
-	if c.panicOnSecondList && c.listCount >= 2 {
+	if c.panicOnSecondList && dir != "" && c.listCount >= 2 {
 		panic("simulated fatal corruption in checkpoint")
 	}
 	return c.FS.List(dir)

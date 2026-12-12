@@ -42,7 +42,7 @@ graph builder.
    `TableDeleted`, and `WALDeleted` (when `len(inputs) > 0`) immediately after its
    matching `KindRemove` on `inputs[0]`. During ingest workloads, `inIngestSection` gates
    non-manifest, non-staging, non-marker `Remove` calls to prevent asynchronous
-   background cleaner deletions from interleaving with direct L0 table ingests.
+   background cleaner deletions from interleaving with direct (non-flushable) table ingests.
 
 ## Pebble's VFS Interface (v2.1.7)
 

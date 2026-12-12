@@ -46,7 +46,7 @@ Observed comparison:
 | **MUT-4** | Dense/Sparse | Memtable SST flush syncs suppressed | Open error (`v1:open_error:table_corrupt`) | 29.8% |
 | **MUT-5** | Sparse | Strictly $k$-th WAL sync dropped ($k=1$) | Prefix / durability violation (`v1:<sha256>`) | 2.7% |
 | **MUT-6** | Sparse | Second `MANIFEST` sync dropped (first post-open manifest sync) | Prefix / durability violation (`v1:<sha256>`) | 0.8% |
-| **MUT-7** | No-op Control | Directory sync drop after `CURRENT`/`OPTIONS` rename | None (Pebble v2 creates `CURRENT` once on Open) | 0.0% |
+| **MUT-7** | Fires, 0 Observed Failures | Directory sync drop after `CURRENT`/`OPTIONS` rename | None (Pebble v2 creates `CURRENT` once on Open) | 0.0% |
 | **MUT-8** | Windowed | Compaction/flush SST sync drop after `CompactionBegin` (RocksDB #10460) | Open error (`v1:open_error:table_corrupt`) | 15.2% |
 | **MUT-9** | Dense/Sparse | Single $k$-th directory sync drop ($k=1$) | Prefix / durability violation (`v1:<sha256>`) | 41.4% ($k=1$) |
 

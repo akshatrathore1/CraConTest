@@ -245,7 +245,7 @@ func deterministicPartialCloneWithLinks(
 				}
 			}
 
-			var isDir, useBase, useFull, atomicNewInode bool
+			var isDir, useBase, useFull bool
 			switch {
 			case fiBase != nil && fiFull != nil:
 				if fiBase.IsDir() == fiFull.IsDir() {
@@ -258,7 +258,6 @@ func deterministicPartialCloneWithLinks(
 						if rng.IntN(100) < percent {
 							useBase = false
 							useFull = true
-							atomicNewInode = true
 						} else {
 							useBase = true
 							useFull = false
@@ -330,9 +329,7 @@ func deterministicPartialCloneWithLinks(
 				}
 
 				out := bytes.Clone(syncedBytes)
-				if atomicNewInode {
-					out = bytes.Clone(currBytes)
-				} else if useFull && len(currBytes) < len(syncedBytes) {
+				if useFull && len(currBytes) < len(syncedBytes) {
 					if rng.IntN(100) < percent {
 						out = bytes.Clone(currBytes)
 					}

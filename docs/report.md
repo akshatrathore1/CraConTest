@@ -34,7 +34,7 @@ We address this question through an eight-stage empirical evaluation on Cockroac
    - **Signature coverage:** On historical MUT-1, B6 reached 13 signatures in 100 picks versus a B0 mean of 9.1 and B5's 7. B5 nevertheless reached all 15 first (§4.2–4.3).
 
 2. **Stage 2 — 32-seed in-sample benchmark and ordering ablation (§8):**
-   - Across 32 deterministic seeds (`results/benchmark_per_seed.csv`, `MUT-1..MUT-9`, 288 unique `(fault_id, seed)` pairs, `95,848` evaluated crash states; `MUT-7` is a zero-failure no-op control excluded from paired statistical tests), `DCG` achieves optimal $k_1 = 1.00$ [1.00, 1.00] across all active fault models (`MUT-1..6`, `MUT-8`, `MUT-9`), with 0 false alarms on `MUT-0` (`10,920` evaluated crash states in the separate 32-seed in-memory null control).
+   - Across 32 deterministic seeds (`results/benchmark_per_seed.csv`, `MUT-1..MUT-9`, 288 unique `(fault_id, seed)` pairs, `95,848` evaluated crash states; `MUT-7` is an Options Dir Sync control that fires (suppressing 2 directory syncs on `db`) with 0 observed failures, excluded from paired statistical tests), `DCG` achieves optimal $k_1 = 1.00$ [1.00, 1.00] across all active fault models (`MUT-1..6`, `MUT-8`, `MUT-9`), with 0 false alarms on `MUT-0` (`10,920` evaluated crash states in the separate 32-seed in-memory null control).
    - On the 237 active seed-runs, DCG and DCG-FlagOnly each recorded 112/0/125 wins/losses/ties against R2 on `k1_single` and tied each other on all 237 draws. On per-seed shuffle means, DCG beat DCG-FlagOnly on 13 and tied on 224. The two strategies share scored representative selection; the comparison does not isolate binary flags.
 
 3. **Stage 3 — Parameterized & Stochastic Fault Generalization (`MUT-X1..X5`) and Out-of-Contract Control (`MUT-X6`) (§8.4):**
@@ -375,7 +375,7 @@ The parameterized $k$-index (`MUT-X1..X3`), stochastic probability-$p$ (`MUT-X4.
 
 The following settings were known before the current Stage 2 reevaluation (see §15.2 for the chronological freeze):
 1. **Evaluation 1 (checkpoint-enabled workload, §10):** Any failure in 32 seeds per arm (`MUT-0` vs. `BARRIER-CKPT`).
-2. **Evaluation 2 (Cross-Channel Ordering — Direct L0 `db.Ingest` Cross-Channel Commit-Order Hole, §13.5)**: Evaluated across 32 seeds (`MUT-0` vs. `BARRIER-INGEST`).
+2. **Evaluation 2 (Cross-Channel Ordering — Direct (non-flushable) `db.Ingest` Cross-Channel Commit-Order Hole, §13.5)**: Evaluated across 32 seeds (`MUT-0` vs. `BARRIER-INGEST`).
 3. **Evaluation 3 (Multi-Distribution Workload Suite, §14)**: 5 workload presets (`ycsb-a`, `ycsb-b`, `ycsb-f`, `overwrite-heavy`, `delete-heavy`) evaluated across 16 seeds and 4 fault models.
 
 Because all parameterized and stochastic fault settings in Table 8.4 involve only 0%- and 100%-retention crash states (no partial-retention intermediates), `dcg-pr` produces an identical ranking to `dcg` on these settings; the table therefore reports `DCG / DCG-PR` as a single column.
@@ -523,7 +523,7 @@ To establish that the testing framework and consistency oracles do not produce f
 | **12** | 300 | 64 | 256 B | 12 | 60 | 60 | 9 | 0 | 0 | 0 | 0 |
 | **Total** | — | — | — | — | — | — | **108** | **0** | **0** | **0** | **0** |
 
-Across all 108 runs, no consistency violations, open errors, panics, or hangs were observed. This is a descriptive result for the 12 fixed workload shapes, nine seeds, and endpoint retention policies that were evaluated. Runs share workload construction and crash candidates within a trace are dependent, so these observations do not support an independent-trial confidence bound on a population false-alarm probability. The result is also scoped to non-ingest workloads under 0%/100% retention; §9, §10, and §13 show that 50% partial retention and Direct L0 `db.Ingest` exercise additional failure mechanisms.
+Across all 108 runs, no consistency violations, open errors, panics, or hangs were observed. This is a descriptive result for the 12 fixed workload shapes, nine seeds, and endpoint retention policies that were evaluated. Runs share workload construction and crash candidates within a trace are dependent, so these observations do not support an independent-trial confidence bound on a population false-alarm probability. The result is also scoped to non-ingest workloads under 0%/100% retention; §9, §10, and §13 show that 50% partial retention and Direct (non-flushable) `db.Ingest` exercise additional failure mechanisms.
 
 ---
 
@@ -536,8 +536,8 @@ To examine whether selected Pebble subsystems that perform multi-file and direct
 1. **External SSTable Ingestion (`ingest.go` & `objstorageprovider`):**
    - Entry point: `db.Ingest(paths)` (`ingest.go:1111`) delegates to `d.ingest` (`ingest.go:1423–1783`).
    - External SSTables in staging are hard-linked into the DB data directory via `ingestLinkLocal` (`ingest.go:1477`, `objstorageprovider/provider.go:436`).
-   - **Crucial Directory Sync Barrier (`ingest.go:1490`):** `d.objProvider.Sync()` unconditionally executes `p.fsDir.Sync()` (`objstorageprovider/vfs.go:100`), persisting all newly linked table directory entries. This occurs **before** sequence number allocation (`d.commit.AllocateSeqNum` at line 1703) and before branching into direct L0 vs. flushable ingestion paths.
-   - **Direct L0 Ingestion (No Memtable Overlap, `ingest.go:1582`):** Direct L0 ingest commits atomically by logging a `VersionEdit` to the MANIFEST and syncing the file: `vs.manifestFile.Sync()` at `version_set.go:649`. WAL is not written.
+   - **Crucial Directory Sync Barrier (`ingest.go:1490`):** `d.objProvider.Sync()` unconditionally executes `p.fsDir.Sync()` (`objstorageprovider/vfs.go:100`), persisting all newly linked table directory entries. This occurs **before** sequence number allocation (`d.commit.AllocateSeqNum` at line 1703) and before branching into direct (non-flushable) vs. flushable ingestion paths.
+   - **Direct (non-flushable) Ingestion (No Memtable Overlap, `ingest.go:1582`):** Direct (non-flushable) ingest commits atomically by logging a `VersionEdit` to the MANIFEST and syncing the file: `vs.manifestFile.Sync()` at `version_set.go:649`. WAL is not written.
    - **Flushable Ingestion (Memtable Overlap Exists, `ingest.go:1641`):** Calls `d.handleIngestAsFlushable` (`ingest.go:1338–1408`), encodes `InternalKeyKindIngestSST` in batch `b`, rotates the WAL (`ingest.go:1361`), and synchronously fsyncs the WAL via `d.commit.directWrite(b)` at `commit.go:289` (`ingest.go:1367`). No `VersionEdit` is written to the MANIFEST during the ingest call; MANIFEST publication is deferred until the memtable flush queue drains.
 
 2. **Live Format-Major-Version Ratcheting (`format_major_version.go`):**
@@ -594,13 +594,13 @@ The dedicated discovery test `TestSubsystemDiscovery` (`internal/exp/subsystem_d
 4. **Workload C (Combined Lifecycle Stress):** Open errors under 50% retention (15 total: 5 on Seed 42, 7 on Seed 100, 3 on Seed 777): 3 occur during initial database creation of `MANIFEST-000001` before client op 1 (2 on Seed 100, 1 on Seed 777) and 12 occur during mid-workload manifest rotation and checkpointing (5 on Seed 42, 5 on Seed 100, 2 on Seed 777) prior to directory sync. All 0% and 100% retention cutoffs recovered cleanly with zero errors.
 5. **Verdict:** Across all 5,424 candidate states in Workloads A, B, and C under `MUT-0`, Pebble v2.1.7 exhibits `0` `durably_committed` rule diagnoses and `0` recovery panics, while two behaviors surfaced under `MUT-0`: (1) an **input-dependent cross-channel `prefix` ordering divergence** during non-overlapping Direct (non-flushable) `db.Ingest` (`40` prefix violations in Workload A, analyzed across 32 seeds in §13.5), and (2) **50%-retention intra-operation directory races (`open_error`)** when a crash occurs inside the multi-entry window between `MANIFEST-*`/`.sst` creation and `dirFD.Sync()` (21 total open errors: 9 during initial DB creation before op 1 and 12 during mid-workload rotation/checkpointing).
 
-### 13.5 Direct L0 db.Ingest 32-Seed Case Study and Barrier Intervention (BARRIER-INGEST)
+### 13.5 Direct (non-flushable) db.Ingest 32-Seed Case Study and Barrier Intervention (BARRIER-INGEST)
 
 #### 13.5.1 Architectural Root Cause: Cross-Channel Sequence-Number Hole
 
 During our subsystem audit (§13.1), we identified that Pebble v2.1.7 implements two distinct execution branches for `db.Ingest(paths)`:
 1. **Flushable Ingest (`asFlushable = true`):** When ingested table key bounds overlap with keys currently residing in the unflushed memtable queue (`mem != nil`), Pebble routes ingestion through `handleIngestAsFlushable` (`ingest.go:1338–1408`). It inserts a flushable ingest marker into the memtable queue, rotates the WAL, and synchronously flushes the WAL via `commit.directWrite` (`commit.go:289`). The write-ahead log persists all preceding user mutations up to the current sequence number before the ingest completes.
-2. **Direct L0 Ingest (`asFlushable = false`):** When ingested tables are mutually disjoint from active memtable keys, Pebble executes an optimized direct L0 shortcut. In `ingest.go:1703`, Pebble calls `d.commit.AllocateSeqNum` to allocate sequence number $s_2 > s_1$ for the ingested table, links the table into L0, and persists a `VersionEdit` by fsyncing the `MANIFEST` (`vs.manifestFile.Sync()` at `version_set.go:649`). Critically, **direct L0 ingest bypasses the WAL entirely**.
+2. **Direct (non-flushable) Ingest (`asFlushable = false`):** When ingested tables are mutually disjoint from active memtable keys, Pebble executes an optimized direct (non-flushable) shortcut. In `ingest.go:1703`, Pebble calls `d.commit.AllocateSeqNum` to allocate sequence number $s_2 > s_1$ for the ingested table, links the table into L0 or a lower level such as L6, and persists a `VersionEdit` by fsyncing the `MANIFEST` (`vs.manifestFile.Sync()` at `version_set.go:649`). Critically, **direct (non-flushable) ingest bypasses the WAL entirely**.
 
 If preceding client writes were issued without an explicit synchronous barrier (`NoSync`, sequence $s_1 < s_2$), those writes remain buffered in dirty VFS memory for the active `.log` WAL file. When a crash occurs at 0% or 50% retention:
 - The MANIFEST survives because it was explicitly fsynced during `db.Ingest`, making table $s_2$ durably visible upon recovery.
@@ -635,7 +635,9 @@ We evaluated 32 canonical seeds (`seed = 1..32`, 25 ops, `SyncEvery: 4, FlushEve
 | **MUT-0 (Unpatched)** | 0%-Retention Random (R1) | 22.00 [18.00, 26.00] | 30.46 [25.91, 34.72] | 4.00 | 70.00 | 0.77 | 2.52 | 301.81 | 0.5010 | 0.6678 |
 | **MUT-0 (Unpatched)** | DCG Flag-Only (Ablation) | 1.00 [1.00, 1.00] | 6.90 [2.20, 13.20] | 1.00 | 25.00 | 1.75 | 3.41 | 301.83 | 0.5229 | 0.7434 |
 | **MUT-0 (Unpatched)** | sync-boundary (B6) | 81.00 [52.00, 90.00] | 80.18 [59.96, 100.40] | 24.00 | 152.00 | 0.45 | 1.91 | 302.45 | 0.3650 | 0.5319 |
-| **BARRIER-INGEST** | **All Strategies** | **0 observed prefix violations** across 32 seeds ($S_{25}=0.00, S_{100}=0.00$) |
+| **BARRIER-INGEST** | **All Strategies** | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.00] | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.0000 | 0.0000 |
+
+Note: `BARRIER-INGEST` recorded **0 observed prefix violations** across 32 seeds ($S_{25}=0.00, S_{100}=0.00$).
 
 Note the AUC trade-off: `DCG`/`DCG-PR` achieves strong distinct-bug AUC (`0.7405` vs. `B0` `0.6507`) while deferring redundant failing cutoffs (Tier 3) yields slightly lower raw failure AUC (`0.4928` vs. `B0` `0.4982` and `DCG-FlagOnly` `0.5229`).
 
@@ -734,7 +736,7 @@ To ensure complete methodological transparency, we explicitly document the commi
 - **Pre-Freeze Fault Development (`c67a44a`, 2026-11-01):** The parameterized $k$-index (`MUT-X1..X3`), stochastic probability-$p$ (`MUT-X4..X5`), and out-of-contract silent write-loss (`MUT-X6`) fault models were committed to evaluate whether the binary POSIX durability-contract flags generalize across arbitrary sync-drop indices and probabilities without re-tuning.
 - **Initial Code Freeze at Tag `v1.0-dcg-pr-freeze` (`67bbe7d`, 2026-11-02):** `internal/strategy/dcg.go` and `internal/graph/features.go` were first frozen following development and calibration on Pebble `#5825` (§9) for the original chronological record of Evaluations 1–3:
   1. *Evaluation 1 (checkpoint-enabled workload, §10):* 32 seeds per arm; failure location is not isolated.
-  2. *Evaluation 2 (Cross-Channel Ordering — Direct L0 `db.Ingest` Cross-Channel Prefix Hole, §13.5):* 32 seeds, `MUT-0` vs. `BARRIER-INGEST`. Evaluates input-dependent cross-channel prefix contract divergence.
+  2. *Evaluation 2 (Cross-Channel Ordering — Direct (non-flushable) `db.Ingest` Cross-Channel Prefix Hole, §13.5):* 32 seeds, `MUT-0` vs. `BARRIER-INGEST`. Evaluates input-dependent cross-channel prefix contract divergence.
   3. *Evaluation 3 (Multi-Distribution Workload Suite, §14):* 5 workload presets across 16 seeds and 4 fault models.
 - **Accounting-corrected reevaluation:** `3c492bd` changed `internal/graph/features.go` and `internal/strategy/dcg.go` before `v1.1.2-evaluation-freeze` (`f9202dfca579`). The active Stage 2 CSVs identify the subsequent source `v1.1.3-evaluation-freeze` (`0c79236b1982`). Neither reevaluation is a new blind holdout; Stage 1 retains its historical oracle outcomes.
 
@@ -775,7 +777,7 @@ The [artifact ledger](../results/README.md#provenance-and-cross-validation-contr
 | `MUT-5` universe-scaling (`120..1200` ops) | `go test -v -count=1 -timeout 1200s -run TestScalingMUT5 ./internal/exp -update` | `results/scaling_mut5_summary.csv`, `results/scaling_mut5_per_seed.csv` |
 | Multi-shape null control (`108` runs, `12` shapes) | `go test -v -count=1 -timeout 1200s -run TestNullControlMultiShape ./internal/exp -update` | `results/null_control_multishape.csv` |
 | Subsystem empirical discovery (Workloads A, B, C under `MUT-0`) | `go test -v -count=1 -run TestSubsystemDiscovery ./internal/exp -update` | `results/subsystem_discovery.csv` |
-| Direct L0 `db.Ingest` 32-seed benchmark | `go test -v -count=1 -run TestCaseStudyIngestBenchmark ./internal/exp -update` | `results/casestudy_ingest_summary.csv`, `results/casestudy_ingest_per_seed.csv` |
+| Direct (non-flushable) `db.Ingest` 32-seed benchmark | `go test -v -count=1 -run TestCaseStudyIngestBenchmark ./internal/exp -update` | `results/casestudy_ingest_summary.csv`, `results/casestudy_ingest_per_seed.csv` |
 | Workload diversity benchmark 5 presets | `go test -v -count=1 -run TestWorkloadDiversityBenchmark ./internal/exp -update` | `results/workload_diversity_summary.csv`, `results/workload_diversity_per_seed.csv` |
 
 > **Chronology:** The initial tag, later feature/ranking changes, and accounting-corrected reevaluation are distinguished in §15.2. The current Stage 2 settings are not a new blind holdout.

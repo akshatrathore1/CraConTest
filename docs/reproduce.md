@@ -84,7 +84,7 @@ CraConTest/
 │   ├── casestudy_pebble5825_per_seed.csv # Unaggregated per-seed Pebble #5825 A/B metrics
 │   ├── casestudy_checkpoint_summary.csv  # Aggregated 32-seed Checkpoint A/B metrics
 │   ├── casestudy_checkpoint_per_seed.csv # Unaggregated per-seed Checkpoint A/B metrics
-│   ├── casestudy_ingest_summary.csv      # Direct L0 Ingest 32-seed A/B benchmark summary
+│   ├── casestudy_ingest_summary.csv      # Direct (non-flushable) Ingest 32-seed A/B benchmark summary
 │   ├── casestudy_ingest_per_seed.csv     # Unaggregated per-seed Ingest A/B metrics
 │   ├── workload_diversity_summary.csv    # 5-preset workload diversity summary (16 seeds)
 │   ├── workload_diversity_per_seed.csv   # Unaggregated per-seed workload diversity metrics
@@ -459,7 +459,7 @@ go test -v -count=1 -run TestCaseStudyIngestBenchmark ./internal/exp
 go test -v -count=1 -run TestCaseStudyIngestBenchmark ./internal/exp -update
 
 # Paired statistical comparison:
-python3 analysis/paired_stats.py results/casestudy_ingest_per_seed.csv "Direct L0 Ingest (MUT-0)" MUT-0
+python3 analysis/paired_stats.py results/casestudy_ingest_per_seed.csv "Direct (non-flushable) Ingest (MUT-0)" MUT-0
 ```
 
 Outputs: `results/casestudy_ingest_summary.csv` and `results/casestudy_ingest_per_seed.csv`.

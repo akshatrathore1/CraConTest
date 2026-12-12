@@ -348,7 +348,7 @@ history    trace          strategies ──► rankings           outcome table
 | Discovery CSVs and plots | `results/discovery_*.csv`, `results/plot_*.svg` | Yes |
 | Technical report & reproduction runbook | `docs/report.md`, `docs/reproduce.md` | Yes |
 | Multi-seed benchmark summary, per-seed CSV, and report | `results/benchmark_summary.csv`, `results/benchmark_per_seed.csv`, `docs/benchmark-report.md` | Yes |
-| Holdout & case-study CSVs (`MUT-X1..X6`, Pebble `#5825`, Checkpoint, Direct L0 `db.Ingest`) | `results/holdout_*.csv`, `results/casestudy_*_*.csv` | Yes |
+| Holdout & case-study CSVs (`MUT-X1..X6`, Pebble `#5825`, Checkpoint, Direct (non-flushable) `db.Ingest`) | `results/holdout_*.csv`, `results/casestudy_*_*.csv` | Yes |
 | Workload diversity, scaling, null-control, and subsystem discovery CSVs | `results/workload_diversity_*.csv`, `results/scaling_mut5_*.csv`, `results/null_control_multishape.csv`, `results/subsystem_discovery.csv` | Yes |
 
 See `results/README.md` and `docs/reproduce.md` for the full artifact inventory and schemas.

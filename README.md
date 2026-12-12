@@ -103,7 +103,7 @@ See [docs/architecture.md](docs/architecture.md) for full architectural details.
 │   ├── casestudy_pebble5825_per_seed.csv
 │   ├── casestudy_checkpoint_summary.csv # Checkpoint directory-race benchmark summary
 │   ├── casestudy_checkpoint_per_seed.csv
-│   ├── casestudy_ingest_summary.csv     # Direct L0 Ingest 32-seed A/B benchmark summary
+│   ├── casestudy_ingest_summary.csv     # Direct (non-flushable) Ingest 32-seed A/B benchmark summary
 │   ├── casestudy_ingest_per_seed.csv
 │   ├── workload_diversity_summary.csv # 5-preset workload diversity summary (16 seeds)
 │   ├── workload_diversity_per_seed.csv

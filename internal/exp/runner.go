@@ -701,20 +701,24 @@ func inspectCheckpointRecovery(clonedFS vfs.FS, timeout time.Duration, cutCatego
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	var ckptDir string
-	if ckptEntries, ckptErr := clonedFS.List("checkpoint"); ckptErr == nil && len(ckptEntries) > 0 {
+	hasManifestPointer := func(dir string) bool {
+		ckptEntries, ckptErr := clonedFS.List(dir)
+		if ckptErr != nil || len(ckptEntries) == 0 {
+			return false
+		}
 		for _, e := range ckptEntries {
 			if strings.Contains(e, "marker.manifest") || e == "CURRENT" {
-				ckptDir = "checkpoint"
-				break
+				return true
 			}
 		}
+		return false
 	}
-	if ckptDir == "" {
-		rootEntries, rootErr := clonedFS.List("")
-		if rootErr != nil {
-			return 0, 0
-		}
+
+	var matchingDirs []string
+	if hasManifestPointer("checkpoint") {
+		matchingDirs = append(matchingDirs, "checkpoint")
+	}
+	if rootEntries, rootErr := clonedFS.List(""); rootErr == nil {
 		var ckptDirs []string
 		for _, entry := range rootEntries {
 			if strings.HasPrefix(entry, "checkpoint_") {
@@ -723,56 +727,58 @@ func inspectCheckpointRecovery(clonedFS vfs.FS, timeout time.Duration, cutCatego
 		}
 		sort.Strings(ckptDirs)
 		for _, dir := range ckptDirs {
-			ckptEntries, ckptErr := clonedFS.List(dir)
-			if ckptErr != nil || len(ckptEntries) == 0 {
-				continue
-			}
-			for _, e := range ckptEntries {
-				if strings.Contains(e, "marker.manifest") || e == "CURRENT" {
-					ckptDir = dir
-					break
-				}
-			}
-			if ckptDir != "" {
-				break
+			if hasManifestPointer(dir) {
+				matchingDirs = append(matchingDirs, dir)
 			}
 		}
 	}
-	if ckptDir == "" {
+	if len(matchingDirs) == 0 {
 		return 0, 0
 	}
-	startOpen := time.Now()
-	ckptRes := recovery.SafeOpen(clonedFS, ckptDir, timeout)
-	openDur = time.Since(startOpen)
 
-	dbOpen := ckptRes.DB != nil
-	defer func() {
-		if dbOpen {
-			_, _ = safeCloseDB(ckptRes.DB)
+	for _, ckptDir := range matchingDirs {
+		startOpen := time.Now()
+		ckptRes := recovery.SafeOpen(clonedFS, ckptDir, timeout)
+		openDur += time.Since(startOpen)
+
+		if ckptRes.Timeout {
+			if ckptRes.DB != nil {
+				_, _ = safeCloseDB(ckptRes.DB)
+			}
+			terminalOutcome.Class = oracle.ClassHang
+			terminalOutcome.Detail = "checkpoint: open timeout"
+			terminalOutcome.Rule = ""
+			terminalOutcome.Signature = ""
+			return openDur, dumpDur
 		}
-	}()
+		if ckptRes.Panic != "" {
+			if ckptRes.DB != nil {
+				_, _ = safeCloseDB(ckptRes.DB)
+			}
+			terminalOutcome.Class = oracle.ClassPanic
+			terminalOutcome.Detail = "checkpoint: " + ckptRes.Panic
+			terminalOutcome.Rule = ""
+			terminalOutcome.Signature = ""
+			return openDur, dumpDur
+		}
+		if ckptRes.Err != nil {
+			if ckptRes.DB != nil {
+				_, _ = safeCloseDB(ckptRes.DB)
+			}
+			terminalOutcome.Class = oracle.ClassOpenError
+			terminalOutcome.Detail = "checkpoint: " + ckptRes.Err.Error()
+			terminalOutcome.Rule = ""
+			terminalOutcome.Signature = FormatOpenErrorSignature(terminalOutcome.Detail)
+			return openDur, dumpDur
+		}
+		if ckptRes.DB == nil {
+			terminalOutcome.Class = oracle.ClassOpenError
+			terminalOutcome.Detail = "checkpoint: SafeOpen returned nil DB"
+			terminalOutcome.Rule = ""
+			terminalOutcome.Signature = FormatOpenErrorSignature(terminalOutcome.Detail)
+			return openDur, dumpDur
+		}
 
-	if ckptRes.Timeout {
-		terminalOutcome.Class = oracle.ClassHang
-		terminalOutcome.Detail = "checkpoint: open timeout"
-		terminalOutcome.Rule = ""
-		terminalOutcome.Signature = ""
-	} else if ckptRes.Panic != "" {
-		terminalOutcome.Class = oracle.ClassPanic
-		terminalOutcome.Detail = "checkpoint: " + ckptRes.Panic
-		terminalOutcome.Rule = ""
-		terminalOutcome.Signature = ""
-	} else if ckptRes.Err != nil {
-		terminalOutcome.Class = oracle.ClassOpenError
-		terminalOutcome.Detail = "checkpoint: " + ckptRes.Err.Error()
-		terminalOutcome.Rule = ""
-		terminalOutcome.Signature = FormatOpenErrorSignature(terminalOutcome.Detail)
-	} else if ckptRes.DB == nil {
-		terminalOutcome.Class = oracle.ClassOpenError
-		terminalOutcome.Detail = "checkpoint: SafeOpen returned nil DB"
-		terminalOutcome.Rule = ""
-		terminalOutcome.Signature = FormatOpenErrorSignature(terminalOutcome.Detail)
-	} else {
 		startDump := time.Now()
 		var integrityErr error
 		func() {
@@ -784,44 +790,50 @@ func inspectCheckpointRecovery(clonedFS vfs.FS, timeout time.Duration, cutCatego
 			integrityErr = recovery.CheckIntegrity(ckptRes.DB)
 		}()
 		if integrityErr != nil {
+			_, _ = safeCloseDB(ckptRes.DB)
+			dumpDur += time.Since(startDump)
 			terminalOutcome.Class = oracle.ClassViolation
 			terminalOutcome.Rule = "structural"
 			terminalOutcome.Detail = "checkpoint integrity: " + integrityErr.Error()
 			terminalOutcome.Signature = oracle.FormatSignature("structural", "checkpoint", cutCategories)
-		} else {
-			var dumpErr error
-			func() {
-				defer func() {
-					if r := recover(); r != nil {
-						dumpErr = fmt.Errorf("%v", r)
-					}
-				}()
-				_, dumpErr = recovery.DumpContents(ckptRes.DB)
+			return openDur, dumpDur
+		}
+
+		var dumpErr error
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					dumpErr = fmt.Errorf("%v", r)
+				}
 			}()
-			if dumpErr != nil {
+			_, dumpErr = recovery.DumpContents(ckptRes.DB)
+		}()
+		if dumpErr != nil {
+			_, _ = safeCloseDB(ckptRes.DB)
+			dumpDur += time.Since(startDump)
+			terminalOutcome.Class = oracle.ClassViolation
+			terminalOutcome.Rule = "structural"
+			terminalOutcome.Detail = "checkpoint content dump: " + dumpErr.Error()
+			terminalOutcome.Signature = oracle.FormatSignature("structural", "checkpoint", cutCategories)
+			return openDur, dumpDur
+		}
+
+		closePanicked, closeErr := safeCloseDB(ckptRes.DB)
+		dumpDur += time.Since(startDump)
+		if closeErr != nil {
+			if closePanicked {
+				terminalOutcome.Class = oracle.ClassPanic
+				terminalOutcome.Detail = "checkpoint close panic: " + closeErr.Error()
+				terminalOutcome.Rule = ""
+				terminalOutcome.Signature = ""
+			} else {
 				terminalOutcome.Class = oracle.ClassViolation
 				terminalOutcome.Rule = "structural"
-				terminalOutcome.Detail = "checkpoint content dump: " + dumpErr.Error()
+				terminalOutcome.Detail = "checkpoint close: " + closeErr.Error()
 				terminalOutcome.Signature = oracle.FormatSignature("structural", "checkpoint", cutCategories)
-			} else {
-				dbOpen = false
-				closePanicked, closeErr := safeCloseDB(ckptRes.DB)
-				if closeErr != nil {
-					if closePanicked {
-						terminalOutcome.Class = oracle.ClassPanic
-						terminalOutcome.Detail = "checkpoint close panic: " + closeErr.Error()
-						terminalOutcome.Rule = ""
-						terminalOutcome.Signature = ""
-					} else {
-						terminalOutcome.Class = oracle.ClassViolation
-						terminalOutcome.Rule = "structural"
-						terminalOutcome.Detail = "checkpoint close: " + closeErr.Error()
-						terminalOutcome.Signature = oracle.FormatSignature("structural", "checkpoint", cutCategories)
-					}
-				}
 			}
+			return openDur, dumpDur
 		}
-		dumpDur = time.Since(startDump)
 	}
 	return openDur, dumpDur
 }
